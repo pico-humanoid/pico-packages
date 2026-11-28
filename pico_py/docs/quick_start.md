@@ -28,7 +28,7 @@
 |包|主要功能|API 参考|
 |:---:|:---:|:---:|
 |`imu`|惯导传感器的连接、读取与指令发送|[imu-APIs](./APIs/imu-api.md#imu-模块)|
-|`motor`|关节电机的通讯与控制|[motor-APIs](./APIs/imu-api.md#motor-包)|
+|`mcu`|下位机的通讯与控制|[motor-APIs](./APIs/imu-api.md#mcu-包)|
 
 ## 示例程序
 
@@ -45,5 +45,6 @@
     - 确保硬件设备已正确连接
     - 在 `pico-packages/pico_py` 目录下运行示例程序：
       ```bash
-      python3 examples/write_imu_baudrate.py /dev/ttyUSB0 --baudrate 115200
+      python3 examples/write_imu_baudrate.py /dev/ttyUSB0 \
+      --current-baudrate 9600 --baudrate 115200
       ```
