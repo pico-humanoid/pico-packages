@@ -62,3 +62,19 @@
       python3 examples/read_mcu.py /dev/ttyUSB0 --baudrate 921600 \
           --ranges-file examples/pico_ranges.yaml
       ```
+
+- 使用虚拟 MCU
+    - 在 Jetson 的 `pico-packages/pico_py` 目录启动模拟器，然后打开终端显示的网页地址。
+
+      ```bash
+      python3 ../tools/virtual_mcu/virtual_mcu.py
+      ```
+
+    - 在网页点击「创建串口」，复制 **「传给 SDK 的串口路径」**，再点击「连续发送」。
+    - 在 Jetson 的另一个终端进入同一目录，运行读取示例。将下面的路径替换成网页上复制的值。
+
+      ```bash
+      python3 examples/read_mcu.py /home/jetson/.cache/pico/virtual-mcu --baudrate 921600
+      ```
+
+    - 调整网页中的数据即可观察终端输出。用另一台电脑访问网页时，参见 [SSH 转发说明](../../tools/virtual_mcu/README.md#在-jetson-上使用)。
