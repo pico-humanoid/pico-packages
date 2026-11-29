@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>虚拟 MCU · PICO</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="mark" aria-hidden="true">μ</span><div><p>PICO / TELEMETRY</p><h1>虚拟 MCU</h1></div></div>
+    <div class="connection"><span id="status" class="status">连接中</span><span><strong id="count">0</strong> 帧已发送</span></div>
+  </header>
+  <main>
+    <section class="sendbar serial-bar" aria-labelledby="serial-title">
+      <div>
+        <h2 id="serial-title">虚拟串口</h2>
+        <p id="serial-help">在这里创建供 SDK 读取的伪串口。</p>
+        <dl class="serial-paths" id="serial-paths" hidden>
+          <div><dt>传给 SDK 的串口路径</dt><dd><code id="sdk-path"></code></dd></div>
+          <div><dt>Linux 分配的 PTY</dt><dd><code id="pty-path"></code></dd></div>
+        </dl>
+      </div>
+      <div class="actions">
+        <label class="alias">串口别名 <input id="serial-name" type="text" required maxlength="64"
+          pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,63}" value="virtual-mcu" spellcheck="false" disabled></label>
+        <button id="serial-create" type="button" disabled>创建串口</button>
+        <button id="serial-close" type="button" disabled>关闭串口</button>
+      </div>
+    </section>
+    <section class="sendbar" aria-label="发送控制">
+      <div><h2>串口发送</h2><p id="port-help">创建串口后即可发送。</p></div>
+      <div class="actions">
+        <label class="rate">频率 <input id="frequency" type="number" min="1" max="100" step="1" value="20"> Hz</label>
+        <button id="once" type="button" disabled>发送单帧</button>
+        <button id="continuous" type="button" class="primary" disabled>连续发送</button>
+      </div>
+    </section>
+    <p id="error" role="alert" hidden></p>
+    <div class="workspace">
+      <section class="panel editor" aria-label="遥测编辑器">
+        <nav id="tabs" aria-label="遥测分组">
+          <button type="button" data-group="motor" aria-pressed="true">电机 <span>32</span></button>
+          <button type="button" data-group="board" aria-pressed="false">电源板</button>
+          <button type="button" data-group="battery" aria-pressed="false">电池 BMS</button>
+          <button type="button" data-group="remote" aria-pressed="false">遥控器</button>
+        </nav>
+        <div id="motor-list" aria-label="电机槽位"></div>
+        <div class="editor-heading"><h2 id="editor-title">电机 00</h2><button id="center" type="button" hidden>一键回中</button></div>
+        <div id="fields"></div>
+      </section>
+      <section class="panel preview" aria-labelledby="preview-title">
+        <div class="preview-header"><div><h2 id="preview-title">载荷预览</h2><p>应用层 · 279 字节</p></div><code id="field-code">—</code></div>
+        <div id="selection" class="selection">选择字段以查看对应字节。</div>
+        <div id="hex" class="hex" aria-label="279 字节十六进制载荷"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

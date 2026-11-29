@@ -1,8 +1,104 @@
-## `mcu` 包
+# `mcu` 包
 
-### 协议定义
+## API 说明
 
-#### 上行协议
+### `Mcu` 模块 
+
+#### `Mcu(port, baudrate, *, framer=None, ranges=None)`
+
+- 作用：配置 MCU 串口和上行数据解码。
+- 参数：`port` 为串口名，`baudrate` 与 MCU 固件一致。`framer` 默认使用 `TinyFrameFramer`，可传入实现 `McuFramer` 的实例。`ranges` 接收 `McuRanges`，省略时使用协议默认量程。
+- 示例：
+
+  ```python
+  from pico_py.mcu import Mcu, OutOfRange
+
+  with Mcu("/dev/ttyUSB0", baudrate=921600) as mcu:
+      motor = mcu.read_data().motor[0]
+      if motor.valid:
+          if isinstance(motor.speed, OutOfRange):
+              print("speed out of range:", motor.speed.value)
+          else:
+              print(f"{motor.speed:.2f} rad/s")
+  ```
+
+#### `Mcu.connect()`
+
+- 作用：打开串口。
+- 参数：无。
+- 返回：成功返回 `True`，打开失败抛出串口异常。`with` 会自动调用。
+
+#### `Mcu.read_frame(timeout=1.0)`
+
+- 作用：读取下一帧通过校验的上行数据。
+- 参数：`timeout` 为等待有效帧的秒数，默认 `1.0`。
+- 返回：293 字节 TinyFrame 中的 279 字节载荷（`bytes`）。超时抛出 `TimeoutError`，未连接抛出 `RuntimeError`。
+
+#### `Mcu.read_data(timeout=1.0)`
+
+- 作用：读取并解码下一帧上行数据。
+- 参数：`timeout` 同 `read_frame()`。
+- 返回：`McuData`，对应一整份上行载荷。
+
+#### `Mcu.close()`
+
+- 作用：关闭串口并清空待取载荷和解析状态。
+- 参数：无。
+- 返回：`None`。退出 `with` 时自动调用。
+
+#### `McuRanges.from_mapping(values)`
+
+- 作用：按键覆盖默认量程。参数名和默认值见[默认量程参数列表](#上行协议)。
+- 参数：`values` 为调用方从 YAML 或其他配置来源读取的量程字典，例如 `{"MIN_SPEED": -40, "MAX_SPEED": 40}`。
+- 返回：可传给 `Mcu(..., ranges=...)` 的 `McuRanges`。未知键、非有限数值或无效量程抛出 `ValueError`。配置须与 MCU 固件一致。
+
+#### `payload.decode_payload(payload, *, ranges=None)`
+
+- 作用：离线解码已提取的 PICO 载荷。
+- 参数：`payload` 为 279 字节原始载荷。`ranges` 省略时使用默认量程。
+- 返回：`McuData`。载荷长度错误时抛出 `ValueError`。
+
+### `tinyframe` 模块
+
+- `Mcu` 默认使用 `TinyFrameFramer`。直接操作串口字节流或解析抓包时，可以单独创建解析器。
+- 导入方式：
+
+  ```python
+  from pico_py.mcu.tinyframe import TinyFrameFramer
+  ```
+
+#### `TinyFrameFramer()`
+
+- 作用：创建一个解析器，按[上行帧格式](#上行协议)识别并校验 TinyFrame 遥测帧。
+- 参数：无。
+
+#### `TinyFrameFramer.feed(data)`
+
+- 作用：接收一批原始字节，校验帧头和载荷的 CRC，并保留未收完的帧供下次继续解析。
+- 参数：`data` 为从串口读取或抓取的字节（`bytes`），可以包含半帧或多帧。
+- 返回：按接收顺序排列的有效载荷列表（`list[bytes]`），每项 279 字节。本次没有提取到有效帧时返回空列表。
+
+#### `TinyFrameFramer.reset()`
+
+- 作用：清空解析器中保留的字节。重新连接串口或开始解析另一份抓包时可调用。
+- 参数：无。
+- 返回：`None`。
+
+### 数据格式
+
+|字段|包含的数据|
+|:---|:---|
+|`data.motor[i]`|32 个固定电机槽位，`i` 为 0～31。包含位置 `position`（rad）、速度 `speed`（rad/s）、力矩 `torque`（N·m）、温度 `temperature`（°C）、故障码 `error`、运行状态 `state` 和 `valid`。|
+|`data.board`|输入电压 `input_voltage`、母线电压 `motor_voltage`（V）、电流 `current`（A）、温度 `temperature`（°C）、故障码 `error`、供电状态 `state` 和 `valid`。|
+|`data.battery`|电压 `voltage`（V）、电流 `current`（A，充电为正）、剩余电量 `soc`（整数百分比）、温度 `temperature`（°C）、保护码 `protection` 和 `valid`。|
+|`data.remote`|四路摇杆 `ch1`～`ch4`（有符号整数百分比）和 `valid`。|
+
+- `.valid` 表示对应设备的反馈有效性。使用该组数据前先检查此标志。故障码和状态字段按协议返回整数。
+- 按量程配置换算的字段，在量程内返回 `float`，两个超量程保留码分别返回 `OutOfRange.BELOW` 和 `OutOfRange.ABOVE`。
+
+## 协议定义
+
+### 上行协议
 
 - **数据内容**
     - 电机信息：字段 `motor[i]`（i=0,1,...,31）
@@ -73,14 +169,14 @@
     |`battery.current`|`MIN_BAT_CURRENT`|-50|`MAX_BAT_CURRENT`|50|A|
     |`battery.temperature`|`MIN_BAT_TEMP`|-30|`MAX_BAT_TEMP`|225|℃|
 
-- **上行载荷布局**
+- **上行载荷布局（应用层）**
 
-    载荷共 **279 字节**：
+    载荷共 **279 字节**。多字节整数字段采用大端字节序。同一字节内的字段按列表顺序从高位向低位排列。
 
     |字节偏移|字节数|数据代号|字段或说明|
     |:---|---:|:---:|:---|
     |`0～255`|256|`01～06`|电机 `0～31` 的记录，每台 8 字节|
-    |`256～259`|4|`07`|电机有效性位图，每台电机占 1 位|
+    |`256～259`|4|`07`|大端 `uint32` 有效性位图，`bit i` 对应电机 `i`。`bit 0` 位于偏移 `259` 字节|
     |`260`|1|`08`|`board.input_voltage`|
     |`261`|1|`09`|`board.motor_voltage`|
     |`262～263`|2|`10`|`board.current`|
@@ -95,7 +191,7 @@
     |`275`|1|`22`|`remote.ch2`|
     |`276`|1|`23`|`remote.ch3`|
     |`277`|1|`24`|`remote.ch4`|
-    |`278`|1|`13/14/20/25`|`board.state`、`board.valid`、`battery.valid`、`remote.valid`，尾部 1 位保留|
+    |`278`|1|`13/14/20/25`|`bit 7～4` 为 `board.state`，`bit 3～1` 依次为 `board.valid`、`battery.valid`、`remote.valid`，`bit 0` 保留|
 
     第 `i` 台电机的记录从偏移 `8 × i` 开始。以下偏移相对于该记录的起始位置。
 
@@ -105,10 +201,24 @@
     |`2～3`|2|`02`|`motor[i].speed`|
     |`4～5`|2|`03`|`motor[i].torque`|
     |`6`|1|`04`|`motor[i].temperature`|
-    |`7`|1|`05/06`|`motor[i].error` 和 `motor[i].state`|
+    |`7`|1|`05/06`|`bit 7～2` 为 `motor[i].error`，`bit 1～0` 为 `motor[i].state`|
 
-- **帧格式**
+- **帧格式（数据链路层）**
 
-#### 下行协议
+    - 对应用层数据进行 [TinyFrame](https://github.com/MightyPork/TinyFrame) 封装，按大端格式通信。
+    
+    - TinyFrame 设置：`TF_USE_SOF_BYTE = 1` `TF_ID_BYTES = 2` `TF_LEN_BYTES = 2` `TF_TYPE_BYTES = 1`，校验类型 `TF_CKSUM_CRC32`（CRC-32/ISO-HDLC）。
+
+    |帧内字节偏移|字节数|字段|说明|
+    |:---|---:|:---|:---|
+    |`0`|1|`SOF`|帧起始字节，固定为 `0x01`|
+    |`1～2`|2|`ID`|TinyFrame 帧 ID，由发送端生成|
+    |`3～4`|2|`LEN`|载荷长度，固定为 279（`0x0117`）|
+    |`5`|1|`TYPE`|PICO 消息类型，`0x01` 表示 MCU 上行遥测|
+    |`6～9`|4|`HEAD_CKSUM`|对帧内字节 `0～5`（`SOF` 至 `TYPE`）计算 CRC-32|
+    |`10～288`|279|`DATA`|符合上行载荷布局的数据字节|
+    |`289～292`|4|`DATA_CKSUM`|对 `DATA` 的 279 字节单独计算 CRC-32|
+
+### 下行协议
 
 *Coming soon ...*
