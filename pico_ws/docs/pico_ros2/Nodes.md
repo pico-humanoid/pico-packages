@@ -40,4 +40,59 @@ ros2 service list -t
 ros2 service call /imu/calibrate_accel std_srvs/srv/Trigger "{}"
 ```
 
-## Motor 节点
+## MCU 节点
+
+`mcu_driver` 通过串口读取 MCU 遥测，发布关节、电池、遥控器和设备诊断。串口帧和量程编码见 [MCU 上行协议](../../../pico_py/docs/APIs/mcu-api.md#上行协议)。
+
+### 启动 MCU 驱动
+
+使用默认参数启动：
+
+```bash
+ros2 run pico_ros2 mcu_driver
+```
+
+也可以显式加载随包安装的 `mcu.yaml`，并用 `-p` 覆盖单项参数：
+
+```bash
+ros2 run pico_ros2 mcu_driver --ros-args \
+    --params-file "$(ros2 pkg prefix --share pico_ros2)/config/mcu.yaml" \
+    -p port:=/dev/ttyUSB0
+```
+
+### 配置参数
+
+| 参数 | 默认值 | 作用 |
+| --- | --- | --- |
+| `port` | `/dev/ttyUSB0` | MCU 串口路径。 |
+| `baudrate` | `921600` | 串口波特率，与 MCU 固件一致。 |
+| `read_timeout_s` | `1.0` | 等待下一帧有效遥测的最长时间，单位为秒。 |
+| `ranges_file` | `ranges.yaml` | 量程文件。相对路径从已安装的 ROS 2 包 `pico_ros2` 的 `share/pico_ros2/config/` 解析，也支持绝对路径。留空时使用 Python SDK 的默认量程。 |
+| `joint_slots` | `[0, 31]` | 参与发布的电机槽位，取值为 0～31。 |
+| `joint_names` | `[left_hip_joint, right_hip_joint]` | 与 `joint_slots` 按下标对应的关节名。 |
+| `publish_joint_states`、`publish_battery`、`publish_joy`、`publish_diagnostics` | 均为 `true` | 启用对应话题。 |
+| `joint_states_hz`、`battery_hz`、`joy_hz`、`diagnostics_hz` | 依次为 `0.0`、`1.0`、`0.0`、`1.0` | 各话题的发布频率上限，单位为 Hz。`0.0` 表示每个可用帧均可发布。 |
+
+`mcu.yaml` 使用 ROS 2 的 `mcu_driver.ros__parameters` 配置结构，可传给 `--params-file`。`ranges.yaml` 使用 SDK 的 `mcu_ranges` 配置结构，由 `ranges_file` 指定。自定义量程须与固件的编码量程一致。
+
+默认关节映射用于虚拟 MCU 演示。实机配置应填写实际安装的电机槽位与 URDF 关节名，并核对零位、正方向和传动关系。两个数组须等长，槽位和关节名各自不可重复。节点在启动时读取这些参数。
+
+### 查看 Topic
+
+```bash
+ros2 topic list
+ros2 topic echo /joint_states
+```
+
+| 话题 | 消息类型 | 数据内容 | 启用条件 |
+| --- | --- | --- | --- |
+| `/joint_states` | `sensor_msgs/msg/JointState` | 关节名、位置（rad）、速度（rad/s）与力矩（N·m）。仅包含已配置、反馈有效且三项数值都在量程内的关节。 | `publish_joint_states: true`（默认） |
+| `/battery_state` | `sensor_msgs/msg/BatteryState` | BMS 电压（V）、电流（A）、温度（°C）和归一化 SOC（0～1）。反馈无效或电压超量程时跳过该帧。 | `publish_battery: true`（默认） |
+| `/joy` | `sensor_msgs/msg/Joy` | `axes` 依次为四路摇杆，范围为 −1～1，`buttons` 为空。遥控反馈无效或通道编码超出正常范围时暂停发布。 | `publish_joy: true`（默认） |
+| `/diagnostics` | `diagnostic_msgs/msg/DiagnosticArray` | 串口、已配置电机、电源板、BMS 和遥控器状态。条目可附带温度、供电状态、故障码和保护码。 | `publish_diagnostics: true`（默认） |
+
+话题名称按节点在根命名空间运行时列出。同一帧派生的消息共用节点收到该帧时的 ROS 时间戳。诊断条目用等级区分正常（`OK`）、超量程（`WARN`）、设备故障（`ERROR`）和反馈不可用（`STALE`）。
+
+### 排查连接问题
+
+收到首帧有效遥测后，节点记录 `Ready: first valid MCU frame received`。等待时间超过 `read_timeout_s` 或串口断开时，节点记录串口路径和错误原因，关闭串口并以非零退出码结束。排查时可先核对设备路径、波特率和发送端是否持续上报。也可以按[快速入门](./quick_start.md#mcu-上行遥测)使用虚拟 MCU 联调。

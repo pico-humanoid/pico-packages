@@ -20,6 +20,8 @@ source install/local_setup.bash
 
 ### MCU 上行遥测
 
+完整的启动参数、消息字段和故障行为见 [MCU 节点](./Nodes.md#mcu-节点)。
+
 先在 ROS 2 节点使用的 Python 环境安装 `pico_py`。构建并加载工作空间后，使用已安装的参数文件启动：
 
 ```bash
