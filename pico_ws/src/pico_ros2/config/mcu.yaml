@@ -1,0 +1,21 @@
+mcu_driver:
+  ros__parameters:
+    port: /dev/ttyUSB0
+    baudrate: 921600
+    read_timeout_s: 1.0
+    ranges_file: ranges.yaml
+
+    # Virtual MCU sample mapping. Set real slot and URDF joint names for hardware.
+    joint_slots: [0, 31]
+    joint_names: [left_hip_joint, right_hip_joint]
+
+    publish_joint_states: true
+    publish_battery: true
+    publish_joy: true
+    publish_diagnostics: true
+
+    # A value of 0.0 publishes on every eligible frame; positive values cap the rate.
+    joint_states_hz: 0.0
+    battery_hz: 1.0
+    joy_hz: 0.0
+    diagnostics_hz: 1.0

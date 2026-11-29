@@ -4,13 +4,13 @@ package_name = 'pico_ros2'
 
 setup(
     name=package_name,
-    version='0.1.0',
+    version='0.2.0',
     packages=find_packages(exclude=['test']),
     data_files=[
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
-        ('share/' + package_name + '/config', ['config/imu.yaml']),
+        ('share/' + package_name + '/config', ['config/imu.yaml', 'config/mcu.yaml', 'config/ranges.yaml']),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -22,6 +22,7 @@ setup(
     entry_points={
         'console_scripts': [
             'imu_driver = pico_ros2.imu_driver:main',
+            'mcu_driver = pico_ros2.mcu_driver:main',
         ],
     },
 )
