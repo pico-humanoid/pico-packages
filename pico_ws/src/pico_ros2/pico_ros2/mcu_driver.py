@@ -60,7 +60,7 @@ class McuDriver(Node):
         ranges, source = _read_ranges(params['ranges_file'])
         self._port = port
         self._baudrate = baudrate
-        self._publishers = {}
+        publishers = {}
         intervals = {}
         logger = self.get_logger()
         logger.info(
@@ -75,7 +75,7 @@ class McuDriver(Node):
             logger.info(f'Topic {topic}: enabled={enabled} max_hz={hz:g}')
             if enabled:
                 qos = 10 if key == 'diagnostics' else qos_profile_sensor_data
-                self._publishers[key] = self.create_publisher(message_type, topic, qos)
+                publishers[key] = self.create_publisher(message_type, topic, qos)
                 intervals[key] = 1.0 / hz if hz else 0.0
         builders = {
             'joint_states': self._joint_state,
@@ -97,7 +97,7 @@ class McuDriver(Node):
                     if not ready:
                         logger.info(f'Ready: first valid MCU frame received on {port}')
                         ready = True
-                    for key, publisher in self._publishers.items():
+                    for key, publisher in publishers.items():
                         last = last_published.get(key)
                         if last is not None and now - last < intervals[key]:
                             continue
