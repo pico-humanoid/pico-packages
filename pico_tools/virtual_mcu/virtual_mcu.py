@@ -6,9 +6,12 @@ import json
 import os
 import re
 import select
+import signal
 import threading
+from contextlib import contextmanager
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from ipaddress import IPv4Address
 from math import isfinite
 from pathlib import Path
 from time import monotonic
@@ -20,6 +23,39 @@ _ROOT = Path(__file__).resolve().parent
 _ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
            "/style.css": ("style.css", "text/css")}
 _MAX_REQUEST = 64 * 1024
+
+
+@contextmanager
+def _lock_alias_directory(directory):
+    import fcntl
+
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _remove_stale_alias(alias):
+    try:
+        target = os.readlink(alias)
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        if error.errno == errno.EINVAL:
+            raise FileExistsError(alias) from error
+        raise
+
+    if not re.fullmatch(r"/dev/pts/[0-9]+", target):
+        raise FileExistsError(alias)
+    try:
+        os.stat(target)
+    except FileNotFoundError:
+        alias.unlink(missing_ok=True)
+    else:
+        raise FileExistsError(alias)
 
 
 class VirtualMcu:
@@ -55,11 +91,12 @@ class VirtualMcu:
         import pty
         import tty
 
-        with self.serial_lock:
+        alias = Path.home() / ".cache" / "pico" / name
+        with self.serial_lock, _lock_alias_directory(alias.parent):
             if self.port is not None:
                 raise ValueError("请先关闭当前串口")
-            alias = Path.home() / ".cache" / "pico" / name
-            alias.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            # A new PTY can reuse the number of a previously closed one.
+            _remove_stale_alias(alias)
             master, slave = pty.openpty()
             linked = False
             workers = []
@@ -239,15 +276,17 @@ class PanelHandler(BaseHTTPRequestHandler):
     def _json(self, data, status=200):
         self._reply(json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json", status)
 
-    def _allow_local_host(self):
+    def _allow_panel_host(self):
+        bind = self.server.server_address[0]
+        allowed = (bind, "localhost") if bind == "127.0.0.1" else (bind,)
         host = self.headers.get("Host", "").lower().split(":", 1)[0]
-        if host not in ("127.0.0.1", "localhost"):
-            self._json({"error": "use localhost or 127.0.0.1"}, 403)
+        if host not in allowed:
+            self._json({"error": f"open the panel at {bind}"}, 403)
             return False
         return True
 
     def do_GET(self):
-        if not self._allow_local_host():
+        if not self._allow_panel_host():
             return
         simulator = self.server.simulator
         if self.path == "/api/init":
@@ -266,7 +305,7 @@ class PanelHandler(BaseHTTPRequestHandler):
             self._json({"error": "not found"}, 404)
 
     def do_POST(self):
-        if not self._allow_local_host():
+        if not self._allow_panel_host():
             return
         if self.path not in ("/api/update", "/api/serial/open", "/api/serial/close"):
             self._json({"error": "not found"}, 404)
@@ -294,7 +333,7 @@ class PanelHandler(BaseHTTPRequestHandler):
         except ValueError as error:
             self._json({"error": str(error)}, 400)
         except FileExistsError:
-            self._json({"error": "串口别名路径已存在，请换一个名称"}, 409)
+            self._json({"error": "同名串口仍在使用或路径已被占用，请关闭原串口或更换别名"}, 409)
         except OSError as error:
             self._json({"error": str(error)}, 500)
         else:
@@ -305,21 +344,30 @@ class PanelHandler(BaseHTTPRequestHandler):
             super().log_message(format, *args)
 
 
+def _terminate(_signum, _frame):
+    raise KeyboardInterrupt
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=int, default=8765, help="local HTTP port")
+    parser.add_argument("--bind", type=IPv4Address, default="127.0.0.1",
+                        help="IPv4 address to listen on (default: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=8765, help="HTTP port")
     parser.add_argument("--preview", action="store_true", help="run the panel without a Linux PTY")
     args = parser.parse_args()
+    if args.bind.is_unspecified or args.bind.is_multicast:
+        parser.error("--bind must be a specific unicast IPv4 address")
     if not 0 < args.port <= 65535:
         parser.error("--port must be between 1 and 65535")
     if not args.preview and os.name != "posix":
         parser.error("use --preview on systems without POSIX PTYs")
 
-    with ThreadingHTTPServer(("127.0.0.1", args.port), PanelHandler) as server:
+    with ThreadingHTTPServer((str(args.bind), args.port), PanelHandler) as server:
         simulator = VirtualMcu(args.preview)
         server.simulator = simulator
+        signal.signal(signal.SIGTERM, _terminate)
         try:
-            print(f"Panel: http://127.0.0.1:{args.port}", flush=True)
+            print(f"Panel: http://{args.bind}:{args.port}", flush=True)
             server.serve_forever()
         except KeyboardInterrupt:
             pass

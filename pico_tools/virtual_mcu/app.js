@@ -6,6 +6,7 @@ let groups, state, currentStatus, payload;
 let group = "motor", motorIndex = 0, selected = "position";
 let revision = 0, queued = Promise.resolve(), editTimer, busy = false;
 let renderedRxFrame;
+let offline = false;
 
 function node(tag, content, className) {
   const element = document.createElement(tag);
@@ -61,13 +62,15 @@ function renderPreview() {
 }
 
 function renderReceiver(status) {
-  const {count, rejected, latest, error} = status.rx;
+  const {count = 0, rejected = 0, latest = null, error = null} = status.rx ?? {};
   get("rx-count").textContent = count.toLocaleString("zh-CN");
   get("rx-rejected").hidden = rejected === 0;
   get("rx-rejected").textContent = rejected.toLocaleString("zh-CN") + " 个校验失败";
   get("rx-error").hidden = !error;
   get("rx-error").textContent = error ? "串口接收失败 · " + error : "";
-  get("rx-help").textContent = status.preview ? "预览模式下无法接收串口指令。"
+  get("rx-help").textContent = offline ? "与虚拟 MCU 的连接已断开。"
+    : !status.rx ? "当前后端未提供 MIT 接收状态。更新并重启虚拟 MCU 后刷新页面。"
+    : status.preview ? "预览模式下无法接收串口指令。"
     : !status.port ? "创建串口后开始监听。"
     : error ? "重新创建串口后可恢复接收。"
     : latest ? "正在监听 · 下方为最近一帧，按默认范围解码。"
@@ -103,26 +106,27 @@ function renderReceiver(status) {
 
 function renderStatus(status) {
   currentStatus = status;
+  const disabled = busy || offline;
   renderReceiver(status);
   get("serial-paths").hidden = !status.port;
   get("sdk-path").textContent = status.port || "";
   get("pty-path").textContent = status.pty || "";
-  get("serial-name").disabled = busy || status.preview || Boolean(status.port);
-  get("serial-create").disabled = busy || status.preview || Boolean(status.port);
-  get("serial-close").disabled = busy || !status.port;
+  get("serial-name").disabled = disabled || status.preview || Boolean(status.port);
+  get("serial-create").disabled = disabled || status.preview || Boolean(status.port);
+  get("serial-close").disabled = disabled || !status.port;
   get("serial-help").textContent = status.preview ? "预览模式可编辑载荷。请在 Jetson 上创建伪串口。"
     : status.port ? "在 SDK 的 port 参数中填写下方标出的路径。"
     : "输入别名后点击「创建串口」，系统会分配一个 PTY。";
   get("count").textContent = Intl.NumberFormat("zh-CN").format(status.count);
-  get("status").textContent = status.port ? (status.active ? "发送中" : status.pending ? "单帧待发" : "待发送") : status.preview ? "仅预览" : "串口未创建";
-  get("status").classList.toggle("active", status.active);
-  get("once").disabled = busy || !status.port || status.active || status.pending;
-  get("continuous").disabled = busy || !status.port;
+  get("status").textContent = offline ? "已断开" : status.port ? (status.active ? "发送中" : status.pending ? "单帧待发" : "待发送") : status.preview ? "仅预览" : "串口未创建";
+  get("status").classList.toggle("active", !offline && status.active);
+  get("once").disabled = disabled || !status.port || status.active || status.pending;
+  get("continuous").disabled = disabled || !status.port;
   get("continuous").textContent = status.active ? "停止发送" : "连续发送";
   get("continuous").classList.toggle("active", status.active);
-  get("frequency").disabled = busy || !status.port || status.active;
+  get("frequency").disabled = disabled || !status.port || status.active;
   get("port-help").textContent = status.port ? "等 SDK 打开串口后再发送。" : "创建串口后即可发送。";
-  if (status.error) showError(status.error);
+  if (!offline && status.error) showError(status.error);
 }
 
 function showError(message) {
@@ -356,7 +360,8 @@ async function init() {
     renderStatus(initial.status);
     renderEditor();
   } catch (error) {
-    showError(error.message);
+    get("status").textContent = "连接失败";
+    showError("无法初始化虚拟 MCU。请确认 Jetson 上的服务正在运行，并检查当前网页地址，再刷新页面。");
     return;
   }
   get("tabs").onclick = event => {
@@ -380,9 +385,15 @@ async function init() {
     if (busy) return;
     try {
       const status = await request("/api/status");
-      if (!busy) renderStatus(status);
+      if (busy) return;
+      if (offline) showError("");
+      offline = false;
+      renderStatus(status);
     } catch (error) {
-      showError(error.message);
+      if (busy) return;
+      offline = true;
+      renderStatus(currentStatus);
+      showError("无法连接到虚拟 MCU。请检查 Jetson 上的服务和当前网页地址。");
     }
   }, 650);
 }

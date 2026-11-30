@@ -75,10 +75,10 @@
     - 若自定义参数范围，需使用路径参数，例如 `--ranges-file examples/pico_ranges.yaml` （注意确保文件中的范围与 MCU 侧配置一致。
 
 - 使用虚拟 MCU
-    - 在 Jetson 的 `pico-packages/pico_py` 目录启动模拟器，然后打开终端显示的网页地址。
+    - 在 Jetson 的 `pico-packages/pico_py` 目录启动模拟器。将示例 IP 换成 Jetson 当前的 IP，然后在电脑浏览器访问 `http://10.106.20.178:8765`。
 
       ```bash
-      python3 ../pico_tools/virtual_mcu/virtual_mcu.py
+      python3 ../pico_tools/virtual_mcu/virtual_mcu.py --bind 10.106.20.178
       ```
 
     - 在网页点击「创建串口」，复制 **「传给 SDK 的串口路径」**，再点击「连续发送」。
@@ -88,4 +88,4 @@
       python3 examples/read_mcu.py /home/jetson/.cache/pico/virtual-mcu --baudrate 921600
       ```
 
-    - 调整网页中的数据即可观察终端输出。写入示例也可使用同一个虚拟串口，接收结果见 [MIT 指令接收](../../pico_tools/virtual_mcu/README.md#验证-mit-指令接收)。用另一台电脑访问网页时，参见 [SSH 转发说明](../../pico_tools/virtual_mcu/README.md#在-jetson-上使用)。
+    - 调整网页中的数据即可观察终端输出。写入示例也可使用同一个虚拟串口，接收结果见 [MIT 指令接收](../../pico_tools/virtual_mcu/README.md#验证-mit-指令接收)。
