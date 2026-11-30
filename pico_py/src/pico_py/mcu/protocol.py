@@ -1,6 +1,17 @@
 """Interface for streaming MCU frame parsers."""
 
-from typing import Protocol
+from typing import NamedTuple, Protocol
+
+
+MASKED_TELEMETRY_TYPE = 0x01
+MIT_COMMAND_TYPE = 0x02
+
+
+class TelemetryFrame(NamedTuple):
+    """A validated telemetry payload with its wire message type."""
+
+    frame_type: int
+    payload: bytes
 
 
 class McuFramer(Protocol):

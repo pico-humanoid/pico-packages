@@ -1,21 +1,22 @@
-"""Synchronous serial access to PICO MCU telemetry."""
+"""Synchronous serial access to PICO MCU telemetry and commands."""
 
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Mapping
 from math import isfinite
 from time import monotonic
 from types import TracebackType
 
-from serial import Serial
+from serial import Serial, SerialException
 
-from .payload import McuData, McuRanges, decode_payload
+from .payload import McuData, McuRanges, MitCommand, decode_payload, encode_mit_payload
 from .protocol import McuFramer
-from .tinyframe import TinyFrameFramer
+from .tinyframe import TinyFrameFramer, encode_mit_frame
 
 
 class Mcu:
-    """Read PICO telemetry using a configurable serial frame parser."""
+    """Access PICO telemetry and send MIT commands over a serial port."""
 
     def __init__(
         self,
@@ -35,12 +36,16 @@ class Mcu:
         self._framer = TinyFrameFramer() if framer is None else framer
         self._ranges = ranges
         self._serial: Serial | None = None
+        self._next_command_id = 0
         self._pending: deque[bytes] = deque()
 
     def connect(self) -> bool:
         """Open the serial port without waiting for telemetry."""
         if self._serial is None:
-            self._serial = Serial(port=self._port, baudrate=self._baudrate, timeout=1.0)
+            self._serial = Serial(
+                port=self._port, baudrate=self._baudrate, timeout=1.0, write_timeout=0.05
+            )
+            self._next_command_id = 0
         return True
 
     def read_frame(self, timeout: float = 1.0) -> bytes:
@@ -72,6 +77,21 @@ class Mcu:
     def read_data(self, timeout: float = 1.0) -> McuData:
         """Read and decode the next telemetry payload."""
         return decode_payload(self.read_frame(timeout), ranges=self._ranges)
+
+    def write_commands(self, controller: Mapping[int, MitCommand]) -> None:
+        """Send a complete MIT command frame on the connected TinyFrame port."""
+        connection = self._serial
+        if connection is None:
+            raise RuntimeError("call connect() before writing to the MCU")
+        if not isinstance(self._framer, TinyFrameFramer):
+            raise RuntimeError("MIT commands require the TinyFrame protocol")
+
+        payload = encode_mit_payload(controller, ranges=self._ranges)
+        frame = encode_mit_frame(payload, frame_id=self._next_command_id)
+        self._next_command_id = (self._next_command_id + 1) % 0x8000
+        written = connection.write(frame)
+        if written != len(frame):
+            raise SerialException(f"wrote {written} of {len(frame)} bytes to {self._port}")
 
     def close(self) -> None:
         """Close the serial port and discard pending data."""

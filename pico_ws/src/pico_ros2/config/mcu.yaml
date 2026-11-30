@@ -15,13 +15,15 @@ mcu_driver:
                   right_hip_yaw_joint, right_knee_joint,
                   right_ankle_pitch_joint, right_ankle_roll_joint]
 
+    enable_mit_commands: false
+
     publish_joint_states: true
     publish_battery: true
     publish_joy: true
     publish_diagnostics: true
 
     # A value of 0.0 publishes on every eligible frame; positive values cap the rate.
-    joint_states_hz: 20
+    joint_states_hz: 20.0
     battery_hz: 1.0
-    joy_hz: 20
+    joy_hz: 20.0
     diagnostics_hz: 1.0

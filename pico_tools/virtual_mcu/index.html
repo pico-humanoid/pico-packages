@@ -10,14 +10,14 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><span class="mark" aria-hidden="true">μ</span><div><p>PICO / TELEMETRY</p><h1>虚拟 MCU</h1></div></div>
+    <div class="brand"><span class="mark" aria-hidden="true">μ</span><div><p>PICO</p><h1>虚拟 MCU</h1></div></div>
     <div class="connection"><span id="status" class="status">连接中</span><span><strong id="count">0</strong> 帧已发送</span></div>
   </header>
   <main>
     <section class="sendbar serial-bar" aria-labelledby="serial-title">
       <div>
         <h2 id="serial-title">虚拟串口</h2>
-        <p id="serial-help">在这里创建供 SDK 读取的伪串口。</p>
+        <p id="serial-help">在这里创建供 SDK 读写的伪串口。</p>
         <dl class="serial-paths" id="serial-paths" hidden>
           <div><dt>传给 SDK 的串口路径</dt><dd><code id="sdk-path"></code></dd></div>
           <div><dt>Linux 分配的 PTY</dt><dd><code id="pty-path"></code></dd></div>
@@ -39,6 +39,41 @@
       </div>
     </section>
     <p id="error" role="alert" hidden></p>
+    <section class="panel receive" aria-labelledby="receive-title">
+      <div class="preview-header">
+        <div><h2 id="receive-title">MIT 指令接收</h2><p id="rx-help">创建串口后开始监听。</p></div>
+        <div class="rx-counts">
+          <span><strong id="rx-count">0</strong> 帧已接收</span>
+          <span id="rx-rejected" hidden></span>
+        </div>
+      </div>
+      <p id="rx-error" role="alert" hidden></p>
+      <div id="rx-frame" hidden>
+        <dl class="frame-meta">
+          <div><dt>帧 ID</dt><dd><code id="rx-id"></code></dd></div>
+          <div><dt>电机掩码</dt><dd><code id="rx-mask"></code></dd></div>
+          <div><dt>接收时间</dt><dd><time id="rx-time"></time></dd></div>
+        </dl>
+        <div id="rx-table" class="rx-table" tabindex="0" role="region" aria-label="最近一帧 MIT 指令">
+          <table>
+            <thead><tr>
+              <th scope="col">电机编号</th>
+              <th scope="col"><code>k_p</code> <small>N·m/rad</small></th>
+              <th scope="col"><code>k_d</code> <small>N·m·s/rad</small></th>
+              <th scope="col"><code>q_r</code> <small>rad</small></th>
+              <th scope="col"><code>dq_r</code> <small>rad/s</small></th>
+              <th scope="col"><code>tau_ff</code> <small>N·m</small></th>
+            </tr></thead>
+            <tbody id="rx-commands"></tbody>
+          </table>
+        </div>
+        <p id="rx-empty" hidden>这一帧的电机掩码为 0，没有电机指令。</p>
+        <details>
+          <summary>原始帧</summary>
+          <code id="rx-hex"></code>
+        </details>
+      </div>
+    </section>
     <div class="workspace">
       <section class="panel editor" aria-label="遥测编辑器">
         <nav id="tabs" aria-label="遥测分组">
@@ -52,9 +87,9 @@
         <div id="fields"></div>
       </section>
       <section class="panel preview" aria-labelledby="preview-title">
-        <div class="preview-header"><div><h2 id="preview-title">载荷预览</h2><p>应用层 · 279 字节</p></div><code id="field-code">—</code></div>
+        <div class="preview-header"><div><h2 id="preview-title">载荷预览</h2><p id="payload-size"></p></div><code id="field-code">—</code></div>
         <div id="selection" class="selection">选择字段以查看对应字节。</div>
-        <div id="hex" class="hex" aria-label="279 字节十六进制载荷"></div>
+        <div id="hex" class="hex" aria-label="十六进制载荷"></div>
       </section>
     </div>
   </main>

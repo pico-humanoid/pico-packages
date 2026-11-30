@@ -1,4 +1,4 @@
-"""Publish PICO MCU telemetry as ROS 2 messages."""
+"""Bridge PICO MCU telemetry and MIT commands over one serial connection."""
 
 from math import isfinite, nan
 from pathlib import Path
@@ -6,17 +6,23 @@ from time import monotonic
 
 from ament_index_python.packages import get_package_share_directory, PackageNotFoundError
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
-from pico_py.mcu import Mcu, McuRanges, OutOfRange
+from pico_interfaces.msg import MitCommands
+from pico_py.mcu import Mcu, McuRanges, MitCommand, OutOfRange
+from pico_ros2._logging import success_text
 from rcl_interfaces.msg import ParameterDescriptor
 import rclpy
 from rclpy.exceptions import ParameterException
 from rclpy.executors import ExternalShutdownException
 from rclpy.logging import get_logger
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import BatteryState, JointState, Joy
 import yaml
 
+
+_MIT_COMMAND_TOPIC = 'mit_commands'
+_COMMAND_POLL_S = 0.005
 
 _TOPICS = (
     ('joint_states', 'joint_states', JointState, 0.0),
@@ -27,7 +33,7 @@ _TOPICS = (
 
 
 class McuDriver(Node):
-    """Read one serial telemetry stream and publish its enabled topics."""
+    """Publish telemetry and optionally forward MIT commands to the MCU."""
 
     def __init__(self) -> None:
         """Create the ROS node."""
@@ -40,6 +46,7 @@ class McuDriver(Node):
             'baudrate': 921600,
             'read_timeout_s': 1.0,
             'ranges_file': 'ranges.yaml',
+            'enable_mit_commands': False,
             'joint_slots': [0, 31],
             'joint_names': ['left_hip_joint', 'right_hip_joint'],
         }
@@ -57,6 +64,10 @@ class McuDriver(Node):
         if not isfinite(timeout) or timeout <= 0.0:
             raise ValueError('read_timeout_s must be finite and positive')
         self._joints = _joint_mapping(params['joint_slots'], params['joint_names'])
+        enable_commands = params['enable_mit_commands']
+        command_motors = frozenset(number for number, _ in self._joints)
+        if enable_commands and not command_motors:
+            raise ValueError('enable_mit_commands requires at least one joint_slots entry')
         ranges, source = _read_ranges(params['ranges_file'])
         self._port = port
         self._baudrate = baudrate
@@ -67,6 +78,7 @@ class McuDriver(Node):
             f'Startup configuration: port={port} baudrate={baudrate} '
             f'read_timeout_s={timeout:g} ranges={source} joints={len(self._joints)}'
         )
+        logger.info(f'Topic {_MIT_COMMAND_TOPIC}: enabled={enable_commands}')
         for key, topic, message_type, _ in _TOPICS:
             hz = params[f'{key}_hz']
             if not isfinite(hz) or hz < 0.0 or (hz and not isfinite(1.0 / hz)):
@@ -89,13 +101,24 @@ class McuDriver(Node):
         try:
             with Mcu(port, baudrate, ranges=ranges) as mcu:
                 while self.context.ok():
-                    data = mcu.read_data(timeout=timeout)
-                    if not self.context.ok():
+                    data = self._read_telemetry(mcu, timeout, ready and enable_commands)
+                    if data is None or not self.context.ok():
                         break
                     stamp = self.get_clock().now().to_msg()
                     now = monotonic()
                     if not ready:
-                        logger.info(f'Ready: first valid MCU frame received on {port}')
+                        if enable_commands:
+                            self.create_subscription(
+                                MitCommands,
+                                _MIT_COMMAND_TOPIC,
+                                lambda message: self._write_mit_commands(message, mcu, command_motors),
+                                QoSProfile(
+                                    depth=1,
+                                    reliability=ReliabilityPolicy.BEST_EFFORT,
+                                    durability=DurabilityPolicy.VOLATILE,
+                                ),
+                            )
+                        logger.info(success_text(f'Ready: first valid MCU frame received on {port}'))
                         ready = True
                     for key, publisher in publishers.items():
                         last = last_published.get(key)
@@ -111,12 +134,48 @@ class McuDriver(Node):
             if self.context.ok():
                 raise RuntimeError(f'port={port}: {error}') from error
 
+    def _read_telemetry(self, mcu, timeout, poll_commands):
+        if not poll_commands:
+            return mcu.read_data(timeout=timeout)
+
+        deadline = monotonic() + timeout
+        while self.context.ok():
+            remaining = deadline - monotonic()
+            if remaining <= 0.0:
+                raise TimeoutError(f'no valid MCU frame from {self._port} within {timeout:g} s')
+            try:
+                return mcu.read_data(timeout=min(remaining, _COMMAND_POLL_S))
+            except TimeoutError:
+                if self.context.ok() and monotonic() < deadline:
+                    rclpy.spin_once(self, timeout_sec=0.0)
+        return None
+
+    def _write_mit_commands(self, message, mcu, command_motors):
+        controller = {}
+        try:
+            for command in message.commands:
+                number = command.motor_id
+                if not 0 <= number < 32 or number in controller:
+                    raise ValueError(f'invalid or duplicate motor number: {number}')
+                if command.valid and number not in command_motors:
+                    raise ValueError(f'motor {number} is not configured in joint_slots')
+                controller[number] = MitCommand(
+                    k_p=command.k_p, k_d=command.k_d, q_r=command.q_r, dq_r=command.dq_r,
+                    tau_ff=command.tau_ff, valid=command.valid,
+                )
+            if any(command.valid for command in controller.values()):
+                mcu.write_commands(controller)
+        except ValueError as error:
+            self.get_logger().warning(f'MIT commands rejected: {error}', throttle_duration_sec=1.0)
+
     def _joint_state(self, data):
         message = JointState()
         for slot, name in self._joints:
             motor = data.motor[slot]
+            if not motor.valid:
+                continue
             values = (motor.position, motor.speed, motor.torque)
-            if not motor.valid or _has_range_marker(values):
+            if _has_range_marker(values):
                 continue
             message.name.append(name)
             message.position.append(motor.position)
@@ -131,9 +190,13 @@ class McuDriver(Node):
         ))
         for slot, name in self._joints:
             motor = data.motor[slot]
+            component = f'motor/{slot}'
+            if not motor.valid:
+                message.status.append(_status(component, False, joint=name))
+                continue
             values = (motor.position, motor.speed, motor.torque, motor.temperature)
             message.status.append(_status(
-                f'motor/{slot}', motor.valid, motor.error, _has_range_marker(values),
+                component, True, motor.error, _has_range_marker(values),
                 joint=name, state=motor.state, temperature_c=motor.temperature,
                 fault_code=f'0x{motor.error:02X}',
             ))

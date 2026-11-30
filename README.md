@@ -19,7 +19,7 @@
 
 *Coming soon....*
 
-## `tools/` - 便捷工具
+## `pico_tools/` - 便捷工具
 
 ### MCU 模拟器
 

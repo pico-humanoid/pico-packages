@@ -28,7 +28,7 @@
 |包|主要功能|API 参考|
 |:---:|:---:|:---:|
 |`imu`|惯导传感器的连接、读取与指令发送|[imu-APIs](./APIs/imu-api.md#imu-模块)|
-|`mcu`|下位机上行遥测读取|[mcu-APIs](./APIs/mcu-api.md#api-说明)|
+|`mcu`|下位机上行遥测读取与 MIT 指令发送|[mcu-APIs](./APIs/mcu-api.md#api-说明)|
 
 ## 示例程序
 
@@ -53,21 +53,32 @@
     - 连接 MCU，并确认串口名和固件波特率。在 `pico-packages/pico_py` 目录下运行：
 
       ```bash
-      python3 examples/read_mcu.py /dev/ttyUSB0 --baudrate 921600
+      python3 examples/read_mcu.py /dev/ttyUSB1 --baudrate 921600
       ```
 
-    - 也可以通过 `--ranges-file` 直接加载 [pico_ranges.yaml](../examples/pico_ranges.yaml)。固件使用自定义量程时，可复制模板并按固件配置修改。
+    - 也可以通过 `--ranges-file` 直接加载 [pico_ranges.yaml](../examples/pico_ranges.yaml)。这个模板包含上行量程和 MIT 下行范围。可以复制模板，按固件配置覆盖相应参数。
 
       ```bash
-      python3 examples/read_mcu.py /dev/ttyUSB0 --baudrate 921600 \
+      python3 examples/read_mcu.py /dev/ttyUSB1 --baudrate 921600 \
           --ranges-file examples/pico_ranges.yaml
       ```
+
+- 写入 MCU
+    - 将待测电机固定在台架上，确认串口未被读取示例或 ROS 2 节点占用。
+    - 在 `pico-packages/pico_py` 目录下运行，位置参数依次为 `motor_id k_p k_d q_r dq_r tau_ff`。电机编号（0～31）必填，之后5项可从末尾省略，默认值为 `0.0`。若只设置靠后的参数，前面各项需显式填 `0`。
+
+      ```bash
+      python3 examples/write_mcu.py 0 0 0 0 0 0.1 --port /dev/ttyUSB1 --baudrate 921600
+      ```
+
+    - 示例只发送一帧 MIT 指令。上面的命令给电机 0 发送 `+0.1 N·m` 的前馈力矩，其余 MIT 参数为 `0.0`。
+    - 若自定义参数范围，需使用路径参数，例如 `--ranges-file examples/pico_ranges.yaml` （注意确保文件中的范围与 MCU 侧配置一致。
 
 - 使用虚拟 MCU
     - 在 Jetson 的 `pico-packages/pico_py` 目录启动模拟器，然后打开终端显示的网页地址。
 
       ```bash
-      python3 ../tools/virtual_mcu/virtual_mcu.py
+      python3 ../pico_tools/virtual_mcu/virtual_mcu.py
       ```
 
     - 在网页点击「创建串口」，复制 **「传给 SDK 的串口路径」**，再点击「连续发送」。
@@ -77,4 +88,4 @@
       python3 examples/read_mcu.py /home/jetson/.cache/pico/virtual-mcu --baudrate 921600
       ```
 
-    - 调整网页中的数据即可观察终端输出。用另一台电脑访问网页时，参见 [SSH 转发说明](../../tools/virtual_mcu/README.md#在-jetson-上使用)。
+    - 调整网页中的数据即可观察终端输出。写入示例也可使用同一个虚拟串口，接收结果见 [MIT 指令接收](../../pico_tools/virtual_mcu/README.md#验证-mit-指令接收)。用另一台电脑访问网页时，参见 [SSH 转发说明](../../pico_tools/virtual_mcu/README.md#在-jetson-上使用)。

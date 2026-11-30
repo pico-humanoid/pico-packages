@@ -4,8 +4,11 @@ from binascii import crc32
 from math import floor, isfinite
 from struct import pack
 
-PAYLOAD_SIZE = 279
 MOTOR_COUNT = 32
+MOTOR_SIZE = 8
+MASK_SIZE = 4
+DEVICE_BLOCK_SIZE = 19
+TELEMETRY_TYPE = 0x01
 
 
 def measure(key, label, unit, offset, size, lower, upper, default, step):
@@ -34,27 +37,27 @@ GROUPS = {
         bits("valid", "反馈有效", "switch", 0, 1, default=False),
     ],
     "board": [
-        measure("input_voltage", "板端输入电压", "V", 260, 1, 20, 65, 48, 0.1),
-        measure("motor_voltage", "电机母线电压", "V", 261, 1, 0, 75, 48, 0.1),
-        measure("current", "电流", "A", 262, 2, 0, 50, 5, 0.1),
-        measure("temperature", "温度", "°C", 264, 1, -30, 225, 35, 1),
-        bits("error", "故障码", "flags", 265, 15, size=2),
-        bits("state", "供电状态", "flags", 278, 4, shift=4, default=15,
+        measure("input_voltage", "板端输入电压", "V", 0, 1, 20, 65, 48, 0.1),
+        measure("motor_voltage", "电机母线电压", "V", 1, 1, 0, 75, 48, 0.1),
+        measure("current", "电流", "A", 2, 2, 0, 50, 5, 0.1),
+        measure("temperature", "温度", "°C", 4, 1, -30, 225, 35, 1),
+        bits("error", "故障码", "flags", 5, 15, size=2),
+        bits("state", "供电状态", "flags", 18, 4, shift=4, default=15,
              labels=("12 V", "预充电", "VMBUS", "24 V")),
-        bits("valid", "反馈有效", "switch", 278, 1, shift=3, default=True),
+        bits("valid", "反馈有效", "switch", 18, 1, shift=3, default=True),
     ],
     "battery": [
-        measure("voltage", "电池电压", "V", 267, 1, 0, 75, 48, 0.1),
-        measure("current", "充放电电流", "A", 268, 2, -50, 50, -5, 0.1),
-        integer("soc", "剩余电量", 270, 0, 100, 75, "%"),
-        measure("temperature", "最高探头温度", "°C", 271, 1, -30, 225, 32, 1),
-        bits("protection", "保护码", "flags", 272, 16, size=2),
-        bits("valid", "反馈有效", "switch", 278, 1, shift=2, default=True),
+        measure("voltage", "电池电压", "V", 7, 1, 0, 75, 48, 0.1),
+        measure("current", "充放电电流", "A", 8, 2, -50, 50, -5, 0.1),
+        integer("soc", "剩余电量", 10, 0, 100, 75, "%"),
+        measure("temperature", "最高探头温度", "°C", 11, 1, -30, 225, 32, 1),
+        bits("protection", "保护码", "flags", 12, 16, size=2),
+        bits("valid", "反馈有效", "switch", 18, 1, shift=2, default=True),
     ],
     "remote": [
-        *(integer(f"ch{channel}", f"通道 {channel}", 273 + channel, -100, 100, 0, "%")
+        *(integer(f"ch{channel}", f"通道 {channel}", 13 + channel, -100, 100, 0, "%")
           for channel in range(1, 5)),
-        bits("valid", "反馈有效", "switch", 278, 1, shift=1, default=True),
+        bits("valid", "反馈有效", "switch", 18, 1, shift=1, default=True),
     ],
 }
 
@@ -69,14 +72,6 @@ def defaults():
     for group in ("board", "battery", "remote"):
         state[group] = {field["key"]: field["default"] for field in GROUPS[group]}
     return state
-
-
-def field_location(group, field, index):
-    if group != "motor":
-        return field["offset"], field.get("shift", 0)
-    if field["key"] == "valid":
-        return 259 - index // 8, index % 8
-    return 8 * index + field["offset"], field.get("shift", 0)
 
 
 def field_code(field, value):
@@ -114,25 +109,40 @@ def encode_payload(state):
     if not isinstance(motors, list) or len(motors) != MOTOR_COUNT:
         raise ValueError("expected exactly 32 motors")
 
-    payload = bytearray(PAYLOAD_SIZE)
+    motor_mask = 0
+    for index, motor in enumerate(motors):
+        if not isinstance(motor, dict) or type(motor.get("valid")) is not bool:
+            raise ValueError(f"motor[{index}].valid: expected a boolean")
+        if motor["valid"]:
+            motor_mask |= 1 << index
+
+    motor_offset = MASK_SIZE + DEVICE_BLOCK_SIZE
+    payload = bytearray(motor_offset + MOTOR_SIZE * motor_mask.bit_count())
+    payload[:MASK_SIZE] = motor_mask.to_bytes(MASK_SIZE, "big")
     for group, fields in GROUPS.items():
         devices = motors if group == "motor" else [state.get(group)]
-        for index, device in enumerate(devices):
+        for device in devices:
             if not isinstance(device, dict):
                 raise ValueError(f"expected an object for {group}")
+            base_offset = motor_offset if group == "motor" else MASK_SIZE
             for field in fields:
                 key = field["key"]
                 try:
                     code = field_code(field, device[key])
                 except (KeyError, ValueError) as error:
                     raise ValueError(f"{group}.{key}: {error}") from error
-                offset, shift = field_location(group, field, index)
+                if group == "motor" and (key == "valid" or not device["valid"]):
+                    continue
+                offset = base_offset + field["offset"]
+                shift = field.get("shift", 0)
                 encoded = (code << shift).to_bytes(field["size"], "big")
                 for byte_offset, item in enumerate(encoded, offset):
                     payload[byte_offset] |= item
+            if group == "motor" and device["valid"]:
+                motor_offset += MOTOR_SIZE
     return bytes(payload)
 
 
 def encode_frame(payload, frame_id):
-    header = pack(">BHHB", 1, frame_id, len(payload), 1)
+    header = pack(">BHHB", 1, frame_id, len(payload), TELEMETRY_TYPE)
     return header + pack(">I", crc32(header)) + payload + pack(">I", crc32(payload))

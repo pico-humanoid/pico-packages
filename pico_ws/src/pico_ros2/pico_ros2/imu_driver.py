@@ -6,12 +6,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 from math import cos, radians, sin
-import os
-import sys
 from time import monotonic, sleep
 
 from pico_py.imu import Imu as SerialImu
 from pico_py.imu import cmp10a
+from pico_ros2._logging import success_text
 from rcl_interfaces.msg import ParameterDescriptor
 import rclpy
 from rclpy.executors import ExternalShutdownException
@@ -205,7 +204,7 @@ class ImuDriver(Node):
             if self._publish_imu(self._raw_pub, self._raw_samples, _RAW_TYPES) and not self._ready:
                 self._ready = True
                 topic = self._raw_pub.topic_name
-                self.get_logger().info(_success_text(f'Ready: first {topic} message published'))
+                self.get_logger().info(success_text(f'Ready: first {topic} message published'))
         if kind in _ORIENTATION_TYPES:
             self._orientation_samples[kind] = sample
             self._publish_imu(
@@ -280,14 +279,6 @@ def _quaternion_from_rpy(angles: cmp10a.EulerAngles) -> tuple[float, float, floa
         cr * cp * sy - sr * sp * cy,
         cr * cp * cy + sr * sp * sy,
     )
-
-
-def _success_text(message: str) -> str:
-    color_setting = os.getenv('RCUTILS_COLORIZED_OUTPUT')
-    stream = sys.stdout if os.getenv('RCUTILS_LOGGING_USE_STDOUT') == '1' else sys.stderr
-    if color_setting == '1' or (color_setting in (None, '') and stream.isatty()):
-        return f'\x1b[32m{message}\x1b[0m'
-    return message
 
 
 def main(args=None) -> int:

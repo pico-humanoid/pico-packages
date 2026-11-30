@@ -1,4 +1,4 @@
-# MCU 上行遥测默认量程。修改后须与 MCU 固件的编码量程一致。
+# MCU 上行量程和下行范围。修改后须与 MCU 固件的串口协议配置一致。
 mcu_ranges:
   # 电机（rad、rad/s、N·m、°C）
   MIN_POSITION: -12.57
@@ -27,3 +27,15 @@ mcu_ranges:
   MAX_BAT_CURRENT: 50
   MIN_BAT_TEMP: -30
   MAX_BAT_TEMP: 225
+
+  # MIT 下行指令（N·m/rad、N·m·s/rad、rad、rad/s、N·m）
+  MIN_KP: 0
+  MAX_KP: 500
+  MIN_KD: 0
+  MAX_KD: 5
+  MIN_QR: -12.57
+  MAX_QR: 12.57
+  MIN_DQR: -13
+  MAX_DQR: 13
+  MIN_TAU_FF: -14
+  MAX_TAU_FF: 14

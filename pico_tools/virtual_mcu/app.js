@@ -5,6 +5,7 @@ const previousValues = new Map();
 let groups, state, currentStatus, payload;
 let group = "motor", motorIndex = 0, selected = "position";
 let revision = 0, queued = Promise.resolve(), editTimer, busy = false;
+let renderedRxFrame;
 
 function node(tag, content, className) {
   const element = document.createElement(tag);
@@ -18,36 +19,91 @@ function device() {
 }
 
 function location(field) {
-  if (group !== "motor") return [field.offset, field.shift || 0];
-  if (field.key === "valid") return [259 - Math.floor(motorIndex / 8), motorIndex % 8];
-  return [motorIndex * 8 + field.offset, field.shift || 0];
+  if (group !== "motor") return [4 + field.offset, field.shift || 0];
+  if (field.key === "valid") return [3 - Math.floor(motorIndex / 8), motorIndex % 8];
+
+  const mask = Number.parseInt(payload.slice(0, 8), 16);
+  if (((mask >>> motorIndex) & 1) === 0) return [null, 0];
+  let offset = 23;
+  for (let index = 0; index < motorIndex; index++) {
+    offset += 8 * ((mask >>> index) & 1);
+  }
+  return [offset + field.offset, field.shift || 0];
 }
 
 function renderPreview() {
   const field = groups[group].find(item => item.key === selected);
   const [start, shift] = location(field);
-  const end = start + field.size;
+  const end = start === null ? null : start + field.size;
   const name = group === "motor" ? "motor[" + motorIndex + "]" : group;
-  const bytes = "0x" + hex(start, 3) + (end > start + 1 ? "–0x" + hex(end - 1, 3) : "");
-  const bitLabel = field.width ? " · bit " + (field.width > 1 ? (shift + field.width - 1) + "–" : "") + shift : "";
-  get("selection").textContent = name + "." + field.key + " · " + bytes + bitLabel;
-  const value = Number.parseInt(payload.slice(start * 2, end * 2), 16);
-  const code = field.width ? (value >>> shift) & ((1 << field.width) - 1) : value;
-  get("field-code").textContent = "0x" + hex(code, field.width ? Math.ceil(field.width / 4) : field.size * 2);
+  get("payload-size").textContent = "应用层 · " + payload.length / 2 + " 字节";
+  if (start === null) {
+    get("selection").textContent = name + "." + field.key + " · 本帧未携带该电机记录";
+    get("field-code").textContent = "—";
+  } else {
+    const bytes = "0x" + hex(start, 3) + (end > start + 1 ? "–0x" + hex(end - 1, 3) : "");
+    const bitLabel = field.width ? " · bit " + (field.width > 1 ? (shift + field.width - 1) + "–" : "") + shift : "";
+    get("selection").textContent = name + "." + field.key + " · " + bytes + bitLabel;
+    const value = Number.parseInt(payload.slice(start * 2, end * 2), 16);
+    const code = field.width ? (value >>> shift) & ((1 << field.width) - 1) : value;
+    get("field-code").textContent = "0x" + hex(code, field.width ? Math.ceil(field.width / 4) : field.size * 2);
+  }
   const rows = document.createDocumentFragment();
   for (let offset = 0; offset < payload.length / 2; offset += 16) {
     const row = node("div", "", "hex-row");
     row.append(node("span", hex(offset, 3), "offset"));
     for (let index = offset; index < Math.min(offset + 16, payload.length / 2); index++) {
-      row.append(node("span", payload.slice(index * 2, index * 2 + 2).toUpperCase(), index >= start && index < end ? "hot" : ""));
+      row.append(node("span", payload.slice(index * 2, index * 2 + 2).toUpperCase(), start !== null && index >= start && index < end ? "hot" : ""));
     }
     rows.append(row);
   }
   get("hex").replaceChildren(rows);
 }
 
+function renderReceiver(status) {
+  const {count, rejected, latest, error} = status.rx;
+  get("rx-count").textContent = count.toLocaleString("zh-CN");
+  get("rx-rejected").hidden = rejected === 0;
+  get("rx-rejected").textContent = rejected.toLocaleString("zh-CN") + " 个校验失败";
+  get("rx-error").hidden = !error;
+  get("rx-error").textContent = error ? "串口接收失败 · " + error : "";
+  get("rx-help").textContent = status.preview ? "预览模式下无法接收串口指令。"
+    : !status.port ? "创建串口后开始监听。"
+    : error ? "重新创建串口后可恢复接收。"
+    : latest ? "正在监听 · 下方为最近一帧，按默认范围解码。"
+    : "正在监听 · 等待上位机发送 MIT 指令。";
+  get("rx-frame").hidden = !latest;
+  const frameKey = latest && count + "/" + latest.received_at;
+  if (frameKey === renderedRxFrame) return;
+  renderedRxFrame = frameKey;
+  if (!latest) return;
+
+  get("rx-id").textContent = "0x" + hex(latest.frame_id, 4);
+  get("rx-mask").textContent = "0x" + hex(latest.mask, 8);
+  get("rx-time").dateTime = latest.received_at;
+  get("rx-time").textContent = new Date(latest.received_at).toLocaleTimeString("zh-CN", {
+    hour: "2-digit", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3,
+  });
+  get("rx-hex").textContent = latest.frame_hex.toUpperCase();
+  const table = get("rx-table");
+  table.hidden = latest.commands.length === 0;
+  get("rx-empty").hidden = !table.hidden;
+  const rows = latest.commands.map(command => {
+    const row = node("tr");
+    const motor = node("th", String(command.motor_id));
+    motor.scope = "row";
+    row.append(motor);
+    for (const key of ["k_p", "k_d", "q_r", "dq_r", "tau_ff"]) {
+      row.append(node("td", command[key].toFixed(4)));
+    }
+    return row;
+  });
+  get("rx-commands").replaceChildren(...rows);
+}
+
 function renderStatus(status) {
   currentStatus = status;
+  renderReceiver(status);
   get("serial-paths").hidden = !status.port;
   get("sdk-path").textContent = status.port || "";
   get("pty-path").textContent = status.pty || "";

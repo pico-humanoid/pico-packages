@@ -1,13 +1,13 @@
 # 虚拟 MCU
 
-在浏览器中编辑 MCU 上行遥测，通过 Linux 伪串口（PTY）发送 TinyFrame。工具只使用 Python 标准库，编码布局见 [MCU 上行协议](../../pico_py/docs/APIs/mcu-api.md#上行协议)。
+在浏览器中编辑 MCU 上行遥测，通过 Linux 伪串口（PTY）发送 `TYPE = 0x01` 的 TinyFrame 遥测，并接收 `TYPE = 0x02` 的 MIT 指令。工具只使用 Python 标准库，帧和载荷布局见 [MCU 协议](../../pico_py/docs/APIs/mcu-api.md)。
 
 ## 在 Jetson 上使用
 
 在仓库根目录运行：
 
 ```bash
-python3 tools/virtual_mcu/virtual_mcu.py
+python3 pico_tools/virtual_mcu/virtual_mcu.py
 ```
 
 程序会打印面板地址（默认 `http://127.0.0.1:8765`）。保持程序运行。
@@ -37,9 +37,21 @@ with Mcu('/home/jetson/.cache/pico/virtual-mcu', 921600) as mcu:
 PY
 ```
 
-再点击「发送单帧」。默认只有电机 0 和 31 有效，载荷偏移 256～259 应显示 `80 00 00 01`。
+再点击「发送单帧」。默认只有电机 0 和 31 有效，载荷开头的 4 字节应显示 `80 00 00 01`，载荷长度为 39 字节。偏移 4～22 固定存放电源板、BMS 和遥控器数据，电机反馈从偏移 23 开始。切换电机的反馈有效性可以调整本帧携带的记录。
 
 点击「关闭串口」会停止发送、释放 PTY 并移除别名。重新创建同名串口后，可以继续使用同一个路径，SDK 需重新打开连接。已有同名路径时，请换一个别名。
+
+## 验证 MIT 指令接收
+
+创建串口后，在仓库根目录运行写入示例。将示例中的串口路径替换为面板显示的实际路径。
+
+```bash
+python3 pico_py/examples/write_mcu.py 0 0 0 0 0 0.1 --port /home/jetson/.cache/pico/virtual-mcu --baudrate 921600
+```
+
+「MIT 指令接收」面板会显示接收计数，以及最近一帧的 ID、接收时间、电机掩码和五项 MIT 参数。展开「原始帧」可查看十六进制字节。接收与遥测发送独立，创建串口后即可测试。重新创建串口时计数和最近一帧会重置。
+
+解码使用 SDK 默认 MIT 范围，显示值可能有量化误差。模拟器校验 CRC 和电机掩码对应的载荷长度，接收指令后只更新接收面板。
 
 ## 编辑和预览
 
@@ -51,5 +63,5 @@ PY
 在 Windows 上可以仅运行面板，检查编辑与编码效果：
 
 ```powershell
-python tools/virtual_mcu/virtual_mcu.py --preview
+python pico_tools/virtual_mcu/virtual_mcu.py --preview
 ```

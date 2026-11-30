@@ -6,24 +6,9 @@ from pathlib import Path
 
 from serial import SerialException
 
-from pico_py.mcu import Mcu, McuRanges
+from pico_py.mcu import Mcu
 
-
-def _load_ranges(path: Path) -> McuRanges:
-    try:
-        import yaml
-    except ImportError as error:
-        raise ValueError("--ranges-file requires PyYAML (python3 -m pip install PyYAML)") from error
-
-    try:
-        with path.open(encoding="utf-8") as stream:
-            config = yaml.safe_load(stream)
-    except yaml.YAMLError as error:
-        raise ValueError(f"invalid YAML in {path}: {error}") from error
-
-    if not isinstance(config, dict) or "mcu_ranges" not in config:
-        raise ValueError(f"{path} must contain an mcu_ranges mapping")
-    return McuRanges.from_mapping(config["mcu_ranges"])
+from _mcu_ranges import load_ranges
 
 
 def main() -> int:
@@ -34,7 +19,7 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        ranges = _load_ranges(args.ranges_file) if args.ranges_file is not None else None
+        ranges = load_ranges(args.ranges_file) if args.ranges_file is not None else None
     except (OSError, ValueError) as error:
         parser.error(str(error))
 

@@ -7,12 +7,14 @@ import os
 import re
 import select
 import threading
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from math import isfinite
 from pathlib import Path
 from time import monotonic
 
 from encoder import GROUPS, defaults, encode_frame, encode_payload
+from receiver import MitReceiver
 
 _ROOT = Path(__file__).resolve().parent
 _ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
@@ -33,11 +35,16 @@ class VirtualMcu:
         self.error = None
         self.preview = preview
         self.serial_lock = threading.Lock()
-        self.master = self.slave = self.port = self.pty_path = self.worker = None
+        self.master = self.slave = self.port = self.pty_path = None
+        self.workers = []
+        self.rx_count = self.rx_rejected = 0
+        self.rx_latest = self.rx_error = None
 
     def status(self):
         return dict(port=self.port, pty=self.pty_path, preview=self.preview,
-                    active=self.active, pending=self.single, count=self.count, error=self.error)
+                    active=self.active, pending=self.single, count=self.count, error=self.error,
+                    rx=dict(count=self.rx_count, rejected=self.rx_rejected,
+                            latest=self.rx_latest, error=self.rx_error))
 
     def open_serial(self, name):
         if self.preview:
@@ -55,6 +62,7 @@ class VirtualMcu:
             alias.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             master, slave = pty.openpty()
             linked = False
+            workers = []
             try:
                 tty.setraw(slave)
                 os.set_blocking(master, False)
@@ -62,16 +70,21 @@ class VirtualMcu:
                 alias.symlink_to(pty_path)
                 linked = True
                 with self.condition:
-                    worker = threading.Thread(
-                        target=self._send, args=(master,), name="virtual-mcu", daemon=True
-                    )
-                    worker.start()
-                    self.master, self.slave, self.worker = master, slave, worker
-                    self.port, self.pty_path = str(alias), pty_path
                     self.closed = False
-                    self.count = 0
-                    self.error = None
+                    for target, name in ((self._send, "virtual-mcu-tx"), (self._receive, "virtual-mcu-rx")):
+                        worker = threading.Thread(target=target, args=(master,), name=name, daemon=True)
+                        worker.start()
+                        workers.append(worker)
+                    self.master, self.slave, self.workers = master, slave, workers
+                    self.port, self.pty_path = str(alias), pty_path
+                    self.count = self.rx_count = self.rx_rejected = 0
+                    self.error = self.rx_latest = self.rx_error = None
             except BaseException:
+                with self.condition:
+                    self.closed = True
+                    self.condition.notify_all()
+                for worker in workers:
+                    worker.join()
                 try:
                     if linked:
                         self._remove_alias(alias, pty_path)
@@ -155,22 +168,54 @@ class VirtualMcu:
                     self.error = str(error)
                     self.active = False
 
+    def _receive(self, master):
+        receiver = MitReceiver()
+        while True:
+            with self.condition:
+                if self.closed:
+                    return
+            try:
+                readable, _, _ = select.select([master], [], [], 0.1)
+                if not readable:
+                    continue
+                chunk = os.read(master, 4096)
+                if not chunk:
+                    raise OSError("PTY closed")
+            except BlockingIOError:
+                continue
+            except OSError as error:
+                with self.condition:
+                    self.rx_error = str(error)
+                return
+
+            frames = receiver.feed(chunk)
+            with self.condition:
+                self.rx_rejected = receiver.rejected
+                if frames:
+                    self.rx_count += len(frames)
+                    self.rx_latest = frames[-1]
+                    self.rx_latest["received_at"] = datetime.now().astimezone().isoformat(
+                        timespec="milliseconds"
+                    )
+
     def close(self):
         with self.serial_lock:
             with self.condition:
-                if self.worker is None:
+                if not self.workers:
                     return
                 alias, pty_path = Path(self.port), self.pty_path
-                master, slave, worker = self.master, self.slave, self.worker
+                master, slave, workers = self.master, self.slave, self.workers
                 self.closed = True
                 self.active = self.single = False
                 self.port = self.pty_path = None
                 self.condition.notify_all()
 
-            worker.join()
+            for worker in workers:
+                worker.join()
             with self.condition:
-                self.master = self.slave = self.worker = None
-                self.error = None
+                self.master = self.slave = None
+                self.workers = []
+                self.error = self.rx_error = None
             try:
                 self._remove_alias(alias, pty_path)
             finally:
