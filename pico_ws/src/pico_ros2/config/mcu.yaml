@@ -1,9 +1,8 @@
 mcu_driver:
   ros__parameters:
-    port: /dev/ttyUSB0
+    port: /dev/ttyUSB1
     baudrate: 921600
-    read_timeout_s: 1.0
-    ranges_file: ranges.yaml
+    read_timeout_s: 5.0
 
     # Hardware slot order: left joints 0-6, right joints 7-13.
     joint_slots: [0, 1, 2, 3, 4, 5, 6,

@@ -2,6 +2,10 @@
 
 在浏览器中编辑 MCU 上行遥测，通过 Linux 伪串口（PTY）发送 `TYPE = 0x01` 的 TinyFrame 遥测，并接收 `TYPE = 0x02` 的 MIT 指令。工具只使用 Python 标准库，帧和载荷布局见 [MCU 协议](../../pico_py/docs/APIs/mcu-api.md)。
 
+可用 [Python SDK 示例](../../pico_py/docs/quick_start.md#示例程序)直接验证串口，也可以用 [ROS 2 MCU 节点](../../pico_ws/docs/pico_ros2/Nodes.md#用虚拟-mcu-验证)验证话题与串口的转发。
+
+[项目文档索引](../../README.md#文档关系树)
+
 ## 在 Jetson 上使用
 
 在 Jetson 的仓库根目录运行：

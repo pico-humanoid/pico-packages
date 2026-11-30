@@ -1,5 +1,9 @@
 # `imu` 包
 
+本页说明 IMU 的串口读写接口，以及 CMP10A 的指令编码和数据结构。例程见 [SDK 快速开始](../quick_start.md#示例程序)，设备资料见 [pico-system 的 CMP10A-IMU 目录](https://github.com/pico-humanoid/pico-system/tree/main/CMP10A-IMU)。
+
+[返回 SDK 文档](../../README.md) · [ROS 2 IMU 节点](../../../pico_ws/docs/pico_ros2/Nodes.md#imu-节点)
+
 ## API 说明
 
 ### `Imu` 模块
@@ -96,7 +100,7 @@
   with Imu(port, 115200, protocol=cmp10a) as imu:
       imu.write(cmp10a.encode_save())
   ```
-  如果设备仍在 `9600`，保存时也用 `9600`。解锁后需在 10 秒内完成；详见[通讯协议：写入](#写入)。
+  如果设备仍在 `9600`，保存时也用 `9600`。解锁后需在 10 秒内完成；也可参考[波特率设置示例](../quick_start.md#示例程序)。
 
 > 以上函数只生成符合 CMP10A 的指令码，数据发送需由 `Imu.write()` 完成。
 

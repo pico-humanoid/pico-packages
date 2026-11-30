@@ -1,18 +1,33 @@
 # 节点构成
 
+本页汇总 `imu_driver` 和 `mcu_driver` 的启动参数、话题、服务及联调命令。构建和加载工作空间见 [ROS 2 快速开始](./quick_start.md)。
+
 ## IMU 节点
 
+IMU 串口和 CMP10A 数据定义见 [Python SDK IMU API](../../../pico_py/docs/APIs/imu-api.md)。
+
 ### 启动 IMU 驱动
+
+直接启动时，节点使用 Python 内置参数，默认型号为 `cmp10a`，串口为 `/dev/ttyUSB0`，目标波特率为 `9600`。
 
 ```bash
 ros2 run pico_ros2 imu_driver
 ```
-也可以附带相应参数：
+
+用 `--params-file` 加载随包安装的配置，也可换成自定义 YAML 的绝对路径。
+
 ```bash
 ros2 run pico_ros2 imu_driver --ros-args \
---params-file "$(ros2 pkg prefix --share pico_ros2)/config/imu.yaml"
+    --params-file "$(ros2 pkg prefix --share pico_ros2)/config/imu.yaml"
 ```
-其中 `$(ros2 pkg prefix --share pico_ros2)/config/imu.yaml` 可根据需要进行编辑调整。
+
+| 参数 | 默认值 | 作用 |
+| --- | --- | --- |
+| `model` | `cmp10a` | 当前支持的 IMU 型号。 |
+| `port` | `/dev/ttyUSB0` | IMU 串口路径。 |
+| `baudrate` | `9600` | 目标波特率。节点识别到设备使用其他兼容波特率时，会尝试切换、保存并验证。 |
+| `frame_id` | `imu_link` | 发布消息使用的坐标系名称。 |
+| `publish_mag`、`publish_temperature` | 均为 `true` | 分别控制磁场和温度话题。 |
 
 ### 查看 Topic
 
@@ -35,30 +50,32 @@ ros2 topic list
 ```bash
 ros2 service list -t
 ```
-可用的服务有 `/imu/calibrate_accel` （类型为 `std_srvs/srv/Trigger`），作用是**执行自动校准**，可用如下命令调用：
+将 IMU 水平静置后，可调用 `/imu/calibrate_accel` 发送加速度计校准指令。服务类型为 `std_srvs/srv/Trigger`。返回成功表示串口写入成功。
 ```bash
 ros2 service call /imu/calibrate_accel std_srvs/srv/Trigger "{}"
 ```
 
+CMP10A 的校准效果已实测在掉电后消失，重新上电后可再次校准。
+
 ## MCU 节点
 
-`mcu_driver` 通过串口读取 MCU 遥测，发布关节、电池、遥控器和设备诊断。串口帧和量程编码见 [MCU 上行协议](../../../pico_py/docs/APIs/mcu-api.md#上行协议)。
+`mcu_driver` 通过串口读取 MCU 遥测，发布关节、电池、遥控器和设备诊断。串口帧、上行量程和下行编码见 [MCU 协议定义](../../../pico_py/docs/APIs/mcu-api.md#协议定义)。
 
 `mcu_driver` 通过 SDK 接收 `TYPE = 0x01` 的上行遥测。载荷依次为电机有效性掩码、固定设备数据和电机反馈，`joint_slots` 按电机编号映射关节。启用 MIT 指令订阅后，下行使用 `TYPE = 0x02`。
 
 ### 启动 MCU 驱动
 
-使用默认参数启动：
+启动时自动读取随包安装的 `config/mcu.yaml` 和 `config/ranges.yaml`：
 
 ```bash
 ros2 run pico_ros2 mcu_driver
 ```
 
-也可以显式加载随包安装的 `mcu.yaml`，并用 `-p` 覆盖单项参数：
+用 `--params-file` 传入自定义节点配置，或用 `-p` 覆盖单项参数：
 
 ```bash
 ros2 run pico_ros2 mcu_driver --ros-args \
-    --params-file "$(ros2 pkg prefix --share pico_ros2)/config/mcu.yaml" \
+    --params-file /path/to/custom_mcu.yaml \
     -p port:=/dev/ttyUSB0
 ```
 
@@ -66,21 +83,23 @@ ros2 run pico_ros2 mcu_driver --ros-args \
 
 | 参数 | 默认值 | 作用 |
 | --- | --- | --- |
-| `port` | `/dev/ttyUSB0` | MCU 串口路径。 |
+| `port` | `/dev/ttyUSB1` | MCU 串口路径。 |
 | `baudrate` | `921600` | 串口波特率，与 MCU 固件一致。 |
-| `read_timeout_s` | `1.0` | 等待下一帧有效遥测的最长时间，单位为秒。 |
+| `read_timeout_s` | `5.0` | 等待下一帧有效遥测的最长时间，单位为秒。 |
 | `enable_mit_commands` | `false` | 启用 MIT 指令订阅。 |
-| `ranges_file` | `ranges.yaml` | 上行量程和下行范围共用的文件。相对路径从已安装的 ROS 2 包 `pico_ros2` 的 `share/pico_ros2/config/` 解析，也支持绝对路径。留空时使用 Python SDK 的默认值。 |
-| `joint_slots` | `[0, 31]` | 参与发布的电机槽位，取值为 0～31。 |
-| `joint_names` | `[left_hip_joint, right_hip_joint]` | 与 `joint_slots` 按下标对应的关节名。 |
+| `ranges_file` | `ranges.yaml` | 可选的量程文件路径。相对路径从已安装的 `share/pico_ros2/config/` 解析，也支持绝对路径。显式传入空字符串时使用 Python SDK 默认值。 |
+| `joint_slots` | `[0, 1, …, 13]` | 参与发布的电机槽位，取值为 0～31。 |
+| `joint_names` | 见 `mcu.yaml` | 与 `joint_slots` 按下标对应的关节名。 |
 | `publish_joint_states`、`publish_battery`、`publish_joy`、`publish_diagnostics` | 均为 `true` | 启用对应话题。 |
-| `joint_states_hz`、`battery_hz`、`joy_hz`、`diagnostics_hz` | 依次为 `0.0`、`1.0`、`0.0`、`1.0` | 各话题的发布频率上限，单位为 Hz。`0.0` 表示每个可用帧均可发布。 |
+| `joint_states_hz`、`battery_hz`、`joy_hz`、`diagnostics_hz` | 依次为 `20.0`、`1.0`、`20.0`、`1.0` | 各话题的发布频率上限，单位为 Hz。`0.0` 表示每个可用帧均可发布。 |
 
-`mcu.yaml` 使用 ROS 2 的 `mcu_driver.ros__parameters` 配置结构，可传给 `--params-file`。`ranges.yaml` 使用 SDK 的 `mcu_ranges` 配置结构，由 `ranges_file` 指定。上行量程和下行范围都可逐项覆盖，配置须与固件的串口协议一致。
+`mcu.yaml` 提供节点参数。自定义文件传给 `--params-file` 时，使用 `mcu_driver.ros__parameters` 结构，其中未指定的参数沿用随包安装的 `mcu.yaml`。
 
-默认关节映射用于虚拟 MCU 演示。实机配置应填写实际安装的电机槽位与 URDF 关节名，并核对零位、正方向和传动关系。两个数组须等长，槽位和关节名各自不可重复。节点在启动时读取这些参数。
+`ranges.yaml` 的 `mcu_ranges` 中包含上行量程和下行范围。可用 `--ros-args -p ranges_file:=/path/to/custom_ranges.yaml` 更换量程文件。自定义量程文件未填写的字段使用 SDK 内置值，配置须与 MCU 固件一致。文件打不开或内容无效时，节点会报错退出。
 
-### 查看 Topic
+默认关节映射覆盖左右各 7 个关节。实际配置应按安装情况填写电机槽位与 URDF 关节名，并核对零位、正方向和传动关系。两个数组须等长，槽位和关节名各自不可重复。节点在启动时读取这些参数。
+
+### 上行遥测话题
 
 ```bash
 ros2 topic list
@@ -98,17 +117,30 @@ ros2 topic echo /joint_states
 
 ### MIT 下行指令
 
-在 `mcu.yaml` 中启用 `enable_mit_commands`。全部电机共用 `ranges_file` 加载的下行范围。构建 `pico_ros2` 时同时构建依赖的接口包。
+将 `enable_mit_commands` 设为 `true` 后，节点收到首帧有效遥测时开始订阅相对话题 `mit_commands`，消息类型为 [`pico_interfaces/msg/MitCommands`](../pico_interfaces.md)。QoS 为 Best Effort、Volatile，队列深度为 1。
+
+节点每处理一条包含有效指令的消息，就发送一帧 TinyFrame。控制程序决定发布频率，驱动等到下一条有效消息才会再次发送。`*_hz` 参数用于限制上行话题。电机使能和指令断流处理需由 MCU 固件负责。
+
+`valid: false` 的记录会被省略。含有有效指令的电机必须在 `joint_slots` 中配置。编号重复、编号超出 0～31 或有效指令参数超出配置范围时，整条消息会被拒绝。空消息和全部标为无效的消息不会产生下行帧。
+
+#### 用虚拟 MCU 验证
+
+在[虚拟 MCU 面板](../../../pico_tools/virtual_mcu/README.md)创建串口并开始连续发送遥测，然后用下列命令启动节点。把示例路径换成面板显示的串口路径。
 
 ```bash
-colcon build --packages-up-to pico_ros2
-source install/setup.bash
-ros2 interface show pico_interfaces/msg/MitCommands
+ros2 run pico_ros2 mcu_driver --ros-args \
+    -p port:=/home/jetson/.cache/pico/virtual-mcu \
+    -p enable_mit_commands:=true
 ```
 
-收到首帧有效遥测后，驱动订阅相对话题 `mit_commands`（`pico_interfaces/msg/MitCommands`）。每条消息的 `commands` 数组包含电机编号 `motor_id`、`valid` 和五个浮点 MIT 参数。有效指令的 `motor_id` 须在 `joint_slots` 中配置，每个编号在一条消息中只能出现一次。
+看到 `Ready` 后，在另一个已加载工作空间的终端发布一条测试消息。该消息只给电机 0 设置 `+0.1 N·m` 的前馈力矩，其余四项为零。
 
-一条包含有效指令的消息对应一帧下行数据。`valid=false` 的记录会省略。编号不符合要求或参数超出配置范围时，节点拒绝整条消息。QoS 为 Best Effort、Volatile，队列深度为 1。电机使能和断流处理由 MCU 管理。
+```bash
+ros2 topic pub --once --qos-reliability best_effort /mit_commands pico_interfaces/msg/MitCommands \
+    '{commands: [{motor_id: 0, valid: true, k_p: 0.0, k_d: 0.0, q_r: 0.0, dq_r: 0.0, tau_ff: 0.1}]}'
+```
+
+在面板的「MIT 指令接收」中核对电机编号和解码值。显示值可能因量化略有偏差。
 
 ### 排查连接问题
 

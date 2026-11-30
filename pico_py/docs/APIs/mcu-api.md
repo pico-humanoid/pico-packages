@@ -1,5 +1,9 @@
 # `mcu` 包
 
+本页定义 `pico_py.mcu` 的读写接口，以及 Jetson 与 MCU 之间的遥测和 MIT 指令格式。Jetson 与 MCU 固件必须使用一致的帧格式和数值范围。固件侧开发与联调资料见 [pico-firmware](https://github.com/pico-humanoid/pico-firmware)。
+
+[返回 SDK 文档](../../README.md) · [SDK 读写示例](../quick_start.md#示例程序) · [ROS 2 MCU 节点](../../../pico_ws/docs/pico_ros2/Nodes.md#mcu-节点) · [虚拟 MCU](../../../pico_tools/virtual_mcu/README.md)
+
 ## API 说明
 
 ### `Mcu` 模块 
@@ -172,7 +176,7 @@ PICO 串口协议使用以下两种 `TYPE`。`N` 为该帧电机掩码中置 `1`
     |16|`battery.current`|充放电电流|`0x0001`～`0xFFFE` 线性对应 `MIN_BAT_CURRENT`～`MAX_BAT_CURRENT`；充电为正，放电为负|$\mathrm{A}$|16 (uint16)|
     |17|`battery.soc`|剩余电量|`0x00`～`0x64` 对应 0～100%|%|8 (uint8)|
     |18|`battery.temperature`|最高有效探头温度|`0x01`～`0xFE` 线性对应 `MIN_BAT_TEMP`～`MAX_BAT_TEMP`|$\mathrm{^\circ C}$|8 (uint8)|
-    |19|`battery.protection`|BMS 保护码（故障码）|`0x0000` 表示未报告保护，具体含义见[嘉佰达 CAN 通讯协议定义](https://github.com/pico-humanoid/pico-electronics/blob/main/datasheet/)中 BMS CAN `0x102` 的原始保护掩码。|-|16 (uint16)|
+    |19|`battery.protection`|BMS 保护码（故障码）|`0x0000` 表示未报告保护，具体含义见[嘉佰达 CAN 通讯协议定义](https://github.com/pico-humanoid/pico-electronics/tree/main/datasheet)中 BMS CAN `0x102` 的原始保护掩码。|-|16 (uint16)|
     |20|`battery.valid`|BMS 反馈有效性|`0x1` 表示反馈正常，`0x0` 表示反馈异常|-|1|
 
 - 遥控器摇杆数据信息（字段 `remote`）

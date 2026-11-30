@@ -1,41 +1,16 @@
-# PICO-Humanoid - ROS2
+# PICO-Humanoid ROS 2 工作空间
 
-`./src/pico_ros2` 是 PICO-Humanoid 的 ROS2 包。
+`pico_ws` 是仓库内的 ROS 2 工作空间，可直接在此目录运行 `colcon`。节点通过 `pico_py` 接入 IMU 和 MCU，将读数转换为 ROS 2 消息，并向下位机转发 MIT 指令。
 
-## 获取与构建
+| 功能包 | 用途 | 文档 |
+| --- | --- | --- |
+| `pico_ros2` | IMU 与 MCU 驱动节点 | [概述](./docs/pico_ros2/overview.md) · [快速开始](./docs/pico_ros2/quick_start.md) · [节点说明](./docs/pico_ros2/Nodes.md) |
+| `pico_interfaces` | MCU 下行使用的 MIT 指令消息 | [消息接口说明](./docs/pico_interfaces.md) |
 
-- 可通过 GitHub 获取 PICO-Humanoid 完整软件包：
-    ```bash
-    git clone https://github.com/pico-humanoid/pico-packages.git
-    ```
-  其中的 `src/` 目录即包含了各类针对 PICO-Humanoid的 ROS2 程序包。
+## 构建与联调
 
-- 将软件包中的 `src/` 置于本机工作空间，并使用 `colcon` 构建（在工作空间目录下，且 ROS2 环境 `setup.bash` 已通过 `source` 命令配置）：
-  ```bash
-  colcon build
-  ```
+先按 [Python SDK 快速开始](../pico_py/docs/quick_start.md#sdk-安装)在 ROS 2 使用的 Python 环境中安装同一仓库中的 `pico_py`。以 Humble 为例，构建前先运行 `source /opt/ros/humble/setup.bash`，然后按 [ROS 2 快速开始](./docs/pico_ros2/quick_start.md)构建和启动节点。Jetson 的系统配置见 [pico-system](https://github.com/pico-humanoid/pico-system)。
 
-## 启动与使用
+没有实机时，可用[虚拟 MCU](../pico_tools/virtual_mcu/README.md)验证 MCU 上行遥测和 MIT 下行。
 
-- **相关依赖：**
-  - Python SDK: `pico_py` v1.0+
-  - ROS2 环境 `humble`+
-- **启动节点前，应注意：**
-    - 确保 ROS2 环境已正确配置，例如：
-      ```bash
-      source /opt/ros/humble/setup.bash
-      ```
-      该操作可能在安装 ROS2 时就已写入 `~/.bashrc`，如不确定可使用以下命令检查：
-      ```bash
-      echo $ROS_DISTRO
-      ```
-      环境正常则应显示当前 ROS2 版本名称，如 `humble`。
-      如果是其他版本的 ROS2，则路径应作相应更改，例如 `/opt/ros/jazzy/setup.bash`
-    - 确保工作空间已启用，例如：
-      ```bash
-      source ~/pico_ws/install/local_setup.bash
-      ```
-      也可选择将上述指令写入 `.bashrc`。
-
-- **各 ROS2 包使用说明导航：**
-  - 底层驱动包：[pico_ros2](./docs/pico_ros2/overview.md) - 提供了 PICO-Humanoid 的底层操控接口
+[项目文档索引](../README.md#文档关系树)

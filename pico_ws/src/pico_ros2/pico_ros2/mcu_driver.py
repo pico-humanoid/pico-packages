@@ -25,10 +25,10 @@ _MIT_COMMAND_TOPIC = 'mit_commands'
 _COMMAND_POLL_S = 0.005
 
 _TOPICS = (
-    ('joint_states', 'joint_states', JointState, 0.0),
-    ('battery', 'battery_state', BatteryState, 1.0),
-    ('joy', 'joy', Joy, 0.0),
-    ('diagnostics', '/diagnostics', DiagnosticArray, 1.0),
+    ('joint_states', 'joint_states', JointState),
+    ('battery', 'battery_state', BatteryState),
+    ('joy', 'joy', Joy),
+    ('diagnostics', '/diagnostics', DiagnosticArray),
 )
 
 
@@ -41,18 +41,7 @@ class McuDriver(Node):
 
     def run(self) -> None:
         """Load startup configuration and publish until shutdown or a read error."""
-        defaults = {
-            'port': '/dev/ttyUSB0',
-            'baudrate': 921600,
-            'read_timeout_s': 1.0,
-            'ranges_file': 'ranges.yaml',
-            'enable_mit_commands': False,
-            'joint_slots': [0, 31],
-            'joint_names': ['left_hip_joint', 'right_hip_joint'],
-        }
-        for key, _, _, default_hz in _TOPICS:
-            defaults[f'publish_{key}'] = True
-            defaults[f'{key}_hz'] = default_hz
+        defaults = _read_node_defaults()
         self.declare_parameters('', [
             (name, value, ParameterDescriptor(read_only=True))
             for name, value in defaults.items()
@@ -79,7 +68,7 @@ class McuDriver(Node):
             f'read_timeout_s={timeout:g} ranges={source} joints={len(self._joints)}'
         )
         logger.info(f'Topic {_MIT_COMMAND_TOPIC}: enabled={enable_commands}')
-        for key, topic, message_type, _ in _TOPICS:
+        for key, topic, message_type in _TOPICS:
             hz = params[f'{key}_hz']
             if not isfinite(hz) or hz < 0.0 or (hz and not isfinite(1.0 / hz)):
                 raise ValueError(f'{key}_hz must be zero or a finite positive frequency')
@@ -239,6 +228,30 @@ def _joint_mapping(slots, names):
     if len(set(slots)) != len(slots) or len(set(names)) != len(names):
         raise ValueError('joint_slots and joint_names must each be unique')
     return tuple(zip(slots, names))
+
+
+def _read_node_defaults():
+    path = Path(get_package_share_directory('pico_ros2')) / 'config' / 'mcu.yaml'
+    try:
+        with path.open(encoding='utf-8') as stream:
+            config = yaml.safe_load(stream)
+        node_config = config.get('mcu_driver') if isinstance(config, dict) else None
+        defaults = node_config.get('ros__parameters') if isinstance(node_config, dict) else None
+        if not isinstance(defaults, dict):
+            raise ValueError('expected an mcu_driver.ros__parameters mapping')
+        required = {
+            'port', 'baudrate', 'read_timeout_s', 'enable_mit_commands',
+            'joint_slots', 'joint_names',
+        }
+        for key, _, _ in _TOPICS:
+            required.update((f'publish_{key}', f'{key}_hz'))
+        missing = required - defaults.keys()
+        if missing:
+            raise ValueError(f'missing parameters: {", ".join(sorted(missing))}')
+    except (OSError, ValueError, yaml.YAMLError) as error:
+        raise ValueError(f'Cannot load MCU defaults from {path}: {error}') from error
+    defaults.setdefault('ranges_file', 'ranges.yaml')
+    return defaults
 
 
 def _read_ranges(filename):

@@ -1,5 +1,7 @@
 # 快速开始
 
+本页用于在普通 Python 环境安装 SDK，并验证串口读取与写入。需要运行 ROS 2 节点时，参见 [ROS 2 快速开始](../../pico_ws/docs/pico_ros2/quick_start.md)。[返回 SDK 文档](../README.md)
+
 ## SDK 安装
 
 1. 获取 PICO-Humanoid 完整软件包：
@@ -72,7 +74,7 @@
       ```
 
     - 示例只发送一帧 MIT 指令。上面的命令给电机 0 发送 `+0.1 N·m` 的前馈力矩，其余 MIT 参数为 `0.0`。
-    - 若自定义参数范围，需使用路径参数，例如 `--ranges-file examples/pico_ranges.yaml` （注意确保文件中的范围与 MCU 侧配置一致。
+    - 若自定义参数范围，需使用路径参数，例如 `--ranges-file examples/pico_ranges.yaml`，并确保文件中的范围与 MCU 侧配置一致。
 
 - 使用虚拟 MCU
     - 在 Jetson 的 `pico-packages/pico_py` 目录运行：
