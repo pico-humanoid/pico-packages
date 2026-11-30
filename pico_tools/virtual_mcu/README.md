@@ -4,13 +4,15 @@
 
 ## 在 Jetson 上使用
 
-如果电脑能直接访问 Jetson 的局域网 IP，在 Jetson 的仓库根目录运行以下命令。把示例 IP 换成 Jetson 当前的 IP。
+在 Jetson 的仓库根目录运行：
 
 ```bash
-python3 pico_tools/virtual_mcu/virtual_mcu.py --bind 10.106.20.178
+python3 pico_tools/virtual_mcu/virtual_mcu.py
 ```
 
-在 Windows 和 Jetson 的浏览器里都打开 `http://10.106.20.178:8765`，即可共用一个虚拟串口，同步查看发送计数和接收结果。面板可直接操作虚拟串口，请在可信的局域网使用。
+在 Windows 和 Jetson 的浏览器里打开终端打印的 `Panel:` 地址，即可共用一个虚拟串口，同步查看发送计数和接收结果。程序启动时自动选择网络 IPv4 地址。找不到可用地址时，会在 `http://127.0.0.1:8765` 启动，只能在 Jetson 上访问。面板可直接操作虚拟串口，请在可信的局域网使用。
+
+若有多个网卡，可以用 `--bind <Jetson 的 IPv4 地址>` 指定监听地址。若只想在 Jetson 本机使用，传入 `--bind 127.0.0.1`。
 
 已有面板正常运行时，直接打开它的地址即可。若启动提示 `Address already in use`，先访问该地址确认是不是已运行的虚拟 MCU。需要切换到新进程时，先关闭旧进程，再运行启动命令。
 

@@ -7,6 +7,8 @@ import os
 import re
 import select
 import signal
+import socket
+import subprocess
 import threading
 from contextlib import contextmanager
 from datetime import datetime
@@ -344,27 +346,57 @@ class PanelHandler(BaseHTTPRequestHandler):
             super().log_message(format, *args)
 
 
+def _default_bind_address():
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            # Select the local address for an outbound route without sending a packet.
+            sock.connect(("192.0.2.1", 9))
+            address = IPv4Address(sock.getsockname()[0])
+            if not address.is_unspecified and not address.is_loopback:
+                return address
+    except OSError:
+        pass
+
+    if os.name == "posix":
+        # A Linux interface can still reach its own subnet without a default route.
+        try:
+            interfaces = json.loads(subprocess.check_output(
+                ["ip", "-j", "-4", "address", "show", "up", "scope", "global"],
+                stderr=subprocess.DEVNULL, timeout=1,
+            ))
+        except (OSError, subprocess.SubprocessError, ValueError):
+            interfaces = []
+        for interface in interfaces:
+            if "LOWER_UP" in interface["flags"]:
+                for address in interface.get("addr_info", []):
+                    if address["scope"] == "global":
+                        return IPv4Address(address["local"])
+
+    return IPv4Address("127.0.0.1")
+
+
 def _terminate(_signum, _frame):
     raise KeyboardInterrupt
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bind", type=IPv4Address, default="127.0.0.1",
-                        help="IPv4 address to listen on (default: 127.0.0.1)")
+    parser.add_argument("--bind", type=IPv4Address,
+                        help="listen IPv4 address (default: auto-detect, else 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8765, help="HTTP port")
     parser.add_argument("--preview", action="store_true", help="run the panel without a Linux PTY")
     args = parser.parse_args()
-    if args.bind.is_unspecified or args.bind.is_multicast:
+    if args.bind is not None and (args.bind.is_unspecified or args.bind.is_multicast):
         parser.error("--bind must be a specific unicast IPv4 address")
     if not 0 < args.port <= 65535:
         parser.error("--port must be between 1 and 65535")
     if not args.preview and os.name != "posix":
         parser.error("use --preview on systems without POSIX PTYs")
 
-    url = f"http://{args.bind}:{args.port}"
+    bind = args.bind if args.bind is not None else _default_bind_address()
+    url = f"http://{bind}:{args.port}"
     try:
-        server = ThreadingHTTPServer((str(args.bind), args.port), PanelHandler)
+        server = ThreadingHTTPServer((str(bind), args.port), PanelHandler)
     except OSError as error:
         if error.errno == errno.EADDRINUSE or getattr(error, "winerror", None) == 10048:
             parser.exit(
