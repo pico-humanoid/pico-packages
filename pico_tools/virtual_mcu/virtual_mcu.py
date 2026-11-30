@@ -362,12 +362,25 @@ def main():
     if not args.preview and os.name != "posix":
         parser.error("use --preview on systems without POSIX PTYs")
 
-    with ThreadingHTTPServer((str(args.bind), args.port), PanelHandler) as server:
+    url = f"http://{args.bind}:{args.port}"
+    try:
+        server = ThreadingHTTPServer((str(args.bind), args.port), PanelHandler)
+    except OSError as error:
+        if error.errno == errno.EADDRINUSE or getattr(error, "winerror", None) == 10048:
+            parser.exit(
+                1,
+                f"Address already in use: {url}\n"
+                f"If the virtual MCU is already running, open {url} in a browser. "
+                "Otherwise, stop the service using this address or choose another --port.\n",
+            )
+        parser.exit(1, f"Unable to start the virtual MCU at {url}: {error}\n")
+
+    with server:
         simulator = VirtualMcu(args.preview)
         server.simulator = simulator
         signal.signal(signal.SIGTERM, _terminate)
         try:
-            print(f"Panel: http://{args.bind}:{args.port}", flush=True)
+            print(f"Panel: {url}", flush=True)
             server.serve_forever()
         except KeyboardInterrupt:
             pass
