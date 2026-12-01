@@ -1,11 +1,22 @@
 """Launch the PICO IMU and MCU drivers."""
 
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
+
+
+# ROS loads this launch file by path, so resolve the helper beside it.
+_logging_spec = spec_from_file_location(
+    '_bringup_logging', Path(__file__).with_name('_bringup_logging.py'),
+)
+_logging = module_from_spec(_logging_spec)
+_logging_spec.loader.exec_module(_logging)
 
 
 def _launch_imu(context):
@@ -21,13 +32,13 @@ def _launch_imu(context):
     if overrides:
         parameters.append(overrides)
 
-    return [Node(
+    return Node(
         package='pico_ros2',
         executable='imu_driver',
         name='imu_driver',
         parameters=parameters,
-        output='screen',
-    )]
+        **_logging.node_options(),
+    )
 
 
 def _launch_mcu(context):
@@ -45,13 +56,23 @@ def _launch_mcu(context):
     if baudrate:
         overrides['baudrate'] = int(baudrate)
 
-    return [Node(
+    return Node(
         package='pico_ros2',
         executable='mcu_driver',
         name='mcu_driver',
         parameters=[LaunchConfiguration('mcu_params_file'), overrides],
-        output='screen',
-    )]
+        **_logging.node_options(),
+    )
+
+
+def _launch_drivers(context):
+    nodes = []
+    if IfCondition(LaunchConfiguration('enable_imu')).evaluate(context):
+        nodes.append(_launch_imu(context))
+    if IfCondition(LaunchConfiguration('enable_mcu')).evaluate(context):
+        nodes.append(_launch_mcu(context))
+
+    return _logging.readiness_handlers(context, nodes) + nodes
 
 
 def generate_launch_description():
@@ -95,12 +116,5 @@ def generate_launch_description():
             'mcu_baudrate', default_value='',
             description='Override the MCU serial baud rate. Empty uses the YAML value.',
         ),
-        OpaqueFunction(
-            function=_launch_imu,
-            condition=IfCondition(LaunchConfiguration('enable_imu')),
-        ),
-        OpaqueFunction(
-            function=_launch_mcu,
-            condition=IfCondition(LaunchConfiguration('enable_mcu')),
-        ),
+        OpaqueFunction(function=_launch_drivers),
     ])
