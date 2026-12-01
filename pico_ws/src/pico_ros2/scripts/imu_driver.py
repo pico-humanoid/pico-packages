@@ -10,7 +10,7 @@ from time import monotonic, sleep
 
 from pico_py.imu import Imu as SerialImu
 from pico_py.imu import cmp10a
-from pico_ros2._logging import success_text
+from ._logging import success_text
 from rcl_interfaces.msg import ParameterDescriptor
 import rclpy
 from rclpy.executors import ExternalShutdownException

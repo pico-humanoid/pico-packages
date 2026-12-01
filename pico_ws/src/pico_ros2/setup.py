@@ -4,12 +4,13 @@ package_name = 'pico_ros2'
 
 setup(
     name=package_name,
-    version='0.3.1',
+    version='0.3.2',
     packages=find_packages(exclude=['test']),
     data_files=[
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
+        ('share/' + package_name + '/launch', ['launch/bringup.launch.py']),
         ('share/' + package_name + '/config', ['config/imu.yaml', 'config/mcu.yaml', 'config/ranges.yaml']),
     ],
     install_requires=['setuptools'],
@@ -21,8 +22,8 @@ setup(
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
-            'imu_driver = pico_ros2.imu_driver:main',
-            'mcu_driver = pico_ros2.mcu_driver:main',
+            'imu_driver = scripts.imu_driver:main',
+            'mcu_driver = scripts.mcu_driver:main',
         ],
     },
 )

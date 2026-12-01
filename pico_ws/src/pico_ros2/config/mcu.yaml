@@ -22,7 +22,7 @@ mcu_driver:
     publish_diagnostics: true
 
     # A value of 0.0 publishes on every eligible frame; positive values cap the rate.
-    joint_states_hz: 20.0
+    joint_states_hz: 100.0
     battery_hz: 1.0
     joy_hz: 20.0
     diagnostics_hz: 1.0

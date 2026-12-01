@@ -2,6 +2,37 @@
 
 本页汇总 `imu_driver` 和 `mcu_driver` 的启动参数、话题、服务及联调命令。构建和加载工作空间见 [ROS 2 快速开始](./quick_start.md)。
 
+## 一键启动参数
+
+[bringup.launch.py](../../src/pico_ros2/launch/bringup.launch.py) 默认并行启动两个驱动。默认 YAML 来自已安装的 `pico_ros2` 包的 `config/` 目录。用以下命令查看参数说明。
+
+```bash
+ros2 launch pico_ros2 bringup.launch.py --show-args
+```
+
+| 参数 | 作用 | 省略时 |
+| --- | --- | --- |
+| `enable_imu` | 是否启动 IMU 驱动，填 `true` 或 `false` | `true` |
+| `enable_mcu` | 是否启动 MCU 驱动，填 `true` 或 `false` | `true` |
+| `imu_params_file` | 指定 IMU 参数 YAML，可传入绝对路径 | 使用包内 `config/imu.yaml` |
+| `mcu_params_file` | 指定 MCU 参数 YAML，可传入绝对路径 | 使用包内 `config/mcu.yaml` |
+| `imu_port` | 覆盖 IMU 串口路径 | 沿用 YAML |
+| `mcu_port` | 覆盖 MCU 串口路径 | 沿用 YAML |
+| `imu_baudrate` | 覆盖 IMU 的目标波特率，填设备支持的整数 | 沿用 YAML |
+| `mcu_baudrate` | 覆盖 MCU 串口波特率，填与固件一致的整数 | 沿用 YAML |
+| `mcu_timeout` | 覆盖 MCU 的 `read_timeout_s`，单位为秒，填有限正数 | 沿用 YAML |
+
+启动参数用 `参数名:=值` 的形式填写。自定义 YAML 中的参数分别放在 `imu_driver` 或 `mcu_driver` 的 `ros__parameters` 下。MCU 默认量程继续由驱动从 `config/ranges.yaml` 加载。
+
+此 launch 固定将 `enable_mit_commands` 设为 `true`，并将 `publish_diagnostics` 设为 `false`，优先于 MCU YAML 里的同名参数。驱动收到首帧有效遥测后才开始订阅 `/mit_commands`。发布指令的方式见 [MIT 下行指令](#mit-下行指令)。
+
+只启动 MCU 并连接虚拟串口时，先在[虚拟 MCU 面板](../../../pico_tools/virtual_mcu/README.md)创建串口并开始连续发送遥测。将 `mcu_port` 换成面板显示的串口路径。
+
+```bash
+ros2 launch pico_ros2 bringup.launch.py \
+  enable_imu:=false mcu_port:=/home/jetson/.cache/pico/virtual-mcu mcu_timeout:=2.0
+```
+
 ## IMU 节点
 
 IMU 串口和 CMP10A 数据定义见 [Python SDK IMU API](../../../pico_py/docs/APIs/imu-api.md)。

@@ -8,7 +8,7 @@ from ament_index_python.packages import get_package_share_directory, PackageNotF
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from pico_interfaces.msg import MitCommands
 from pico_py.mcu import Mcu, McuRanges, MitCommand, OutOfRange
-from pico_ros2._logging import success_text
+from ._logging import success_text
 from rcl_interfaces.msg import ParameterDescriptor
 import rclpy
 from rclpy.exceptions import ParameterException
